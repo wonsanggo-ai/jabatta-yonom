@@ -1,0 +1,2147 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>잡았다 요놈 - AI 서류 변조·논리 모순 정밀 판별기 v6.0</title>
+    <!-- 파비콘 (JS에서 기본 SVG Data URI 또는 사용자 업로드 이미지로 자동 설정) -->
+    <link id="dynamicFavicon" rel="icon" type="image/svg+xml" href="">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- exifr (EXIF, XMP, IPTC, ICC 메타데이터 파싱 라이브러리) -->
+    <script src="https://cdn.jsdelivr.net/npm/exifr/dist/full.umd.js"></script>
+    <!-- Tesseract.js v5 (100% 브라우저 로컬 OCR - 외부 전송 없음) -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <!-- Google Fonts: Inter & Noto Sans KR -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        .checker-bg {
+            background-image: radial-gradient(#334155 1px, transparent 1px);
+            background-size: 14px 14px;
+        }
+
+        /* 반반 비교 슬라이더 커스텀 */
+        .split-container {
+            position: relative;
+            overflow: hidden;
+            user-select: none;
+            touch-action: none;
+        }
+        .split-handle {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 3px;
+            background: #6366f1;
+            cursor: ew-resize;
+            z-index: 20;
+            box-shadow: 0 0 12px rgba(99, 102, 241, 0.9);
+        }
+        .split-knob {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 36px;
+            height: 36px;
+            border-radius: 9999px;
+            background: #4f46e5;
+            border: 2px solid #ffffff;
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 800;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+        }
+
+        /* 인쇄 / PDF 저장 전용 스타일 */
+        @media print {
+            body {
+                background: #ffffff !important;
+                color: #0f172a !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            header, section, .print-card {
+                background: #ffffff !important;
+                color: #0f172a !important;
+                border-color: #cbd5e1 !important;
+                box-shadow: none !important;
+            }
+            .print-dark-text {
+                color: #0f172a !important;
+            }
+            .print-muted-text {
+                color: #475569 !important;
+            }
+            canvas {
+                max-height: 260px !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
+
+    <!-- GitHub 자동 업데이트 알림 배너 (새 버전 감지 시 자동 표시) -->
+    <div id="updateBanner" class="no-print hidden bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 text-white px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-lg">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 bg-white/20 rounded-full text-[11px] font-extrabold">NEW UPDATE</span>
+                <span id="updateBannerMsg">GitHub에 새 버전이 업데이트되었습니다!</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <a id="openLatestWebBtn" href="https://wonsanggo-ai.github.io/jabatta-yonom/" target="_blank" rel="noopener noreferrer" class="bg-white text-indigo-700 hover:bg-indigo-50 px-3 py-1 rounded-lg text-xs font-bold transition-colors">
+                    🌐 최신 웹 버전 열기
+                </a>
+                <button type="button" id="downloadLatestHtmlBtn" class="bg-slate-950/40 hover:bg-slate-950/60 border border-white/30 text-white px-3 py-1 rounded-lg text-xs font-bold transition-colors">
+                    ⬇️ 최신 HTML 다운로드
+                </button>
+                <button type="button" id="dismissUpdateBtn" class="text-white/80 hover:text-white px-1.5 py-1 text-xs">✕</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 상단 헤더 -->
+    <header class="bg-slate-900/95 backdrop-blur-md border-b border-slate-800 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <!-- 좌측 로고 & 타이틀 -->
+            <div class="flex items-center gap-3.5">
+                <div class="relative group shrink-0">
+                    <button type="button" id="headerIconBtn" title="클릭하여 원하는 아이콘 사진으로 변경" class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl overflow-hidden border-2 border-indigo-500/60 shadow-lg shadow-indigo-950/60 bg-slate-950 focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-transform active:scale-95">
+                        <img id="headerLogoImg" src="" alt="잡았다 요놈 아이콘" class="w-full h-full object-cover">
+                        <div class="no-print absolute inset-0 bg-slate-950/75 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-[10px] font-bold text-indigo-300">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mb-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            <span>변경</span>
+                        </div>
+                    </button>
+                    <input type="file" id="customIconInput" accept="image/*" class="hidden">
+                </div>
+
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="text-lg sm:text-xl font-black text-white print-dark-text tracking-tight">잡았다 요놈</h1>
+                        <span id="versionBadge" class="text-[11px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 px-2 py-0.5 rounded-full">v6.0 · AI 변조 + 날짜·논리 모순 판별기</span>
+                    </div>
+                    <p class="text-xs text-slate-400 print-muted-text mt-0.5">로컬 OCR 날짜 논리 검증(발행일 역전·기간 불일치·숫자 뭉개짐) · C2PA · 3.5배 돋보기 · GitHub 자동 업데이트</p>
+                </div>
+            </div>
+
+            <!-- 우측 아이콘 설정 & 로컬 보안 배지 -->
+            <div class="flex flex-wrap items-center gap-2 no-print">
+                <button type="button" id="checkUpdateBtn" class="bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5" title="GitHub 저장소에서 최신 버전 확인">
+                    <span id="updateStatusDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <span id="updateBtnLabel">최신 버전</span>
+                </button>
+                <button type="button" id="changeIconTextBtn" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5">
+                    <span>🖼️ 아이콘</span>
+                </button>
+                <button type="button" id="resetIconBtn" class="hidden bg-slate-800/70 hover:bg-slate-700 text-slate-400 hover:text-slate-200 border border-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors">
+                    기본 복원
+                </button>
+                <div class="flex items-center gap-1.5 bg-emerald-950/60 border border-emerald-700/50 text-emerald-300 px-3 py-1.5 rounded-xl text-xs font-medium">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                    <span>100% 브라우저 로컬 분석</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 토스트 알림 -->
+    <div id="toastBox" class="no-print hidden fixed bottom-5 right-5 z-50 bg-indigo-600 text-white px-4 py-3 rounded-xl shadow-2xl border border-indigo-400/40 text-sm font-semibold flex items-center gap-2.5">
+        <span id="toastText"></span>
+    </div>
+
+    <!-- 메인 컨텐츠 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- 1. 파일 업로드 영역 -->
+        <section id="uploadSection" class="no-print bg-slate-900 rounded-2xl border-2 border-dashed border-slate-700 hover:border-indigo-500 transition-all p-8 sm:p-12 text-center cursor-pointer shadow-xl">
+            <input type="file" id="fileInput" accept="image/jpeg, image/png, image/webp" class="hidden">
+            <div class="max-w-xl mx-auto space-y-4">
+                <div class="w-16 h-16 bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 rounded-2xl flex items-center justify-center mx-auto">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                </div>
+                <div>
+                    <h2 class="text-lg font-bold text-white">검증할 학생 제출 서류 이미지를 올려주세요</h2>
+                    <p class="text-sm text-slate-400 mt-1">진료확인서, 진단서, 처방전, 영수증 등 (JPEG, PNG, WebP 지원)</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-left text-[11px] text-slate-300 pt-1">
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5">
+                        <div class="font-bold text-rose-300">📅 날짜·논리 모순 자동 탐지</div>
+                        <div class="text-slate-400 mt-0.5">발행일보다 미래인 통원일, 기간 계산 오류 자동 색출</div>
+                    </div>
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5">
+                        <div class="font-bold text-amber-300">🔎 숫자 뭉개짐·배경 이상</div>
+                        <div class="text-slate-400 mt-0.5">11/17 등 수정된 날짜의 OCR 신뢰도 급락·노이즈 편차 분석</div>
+                    </div>
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5">
+                        <div class="font-bold text-indigo-300">🧬 AI·포토샵 바이너리 스캔</div>
+                        <div class="text-slate-400 mt-0.5">C2PA 전자서명, IPTC AI 선언문, 3.5배 돋보기 정밀 대조</div>
+                    </div>
+                </div>
+                <div class="pt-2">
+                    <button type="button" id="selectFileBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm px-6 py-3 rounded-xl shadow-lg shadow-indigo-900/50 transition-colors">
+                        파일 선택 또는 드래그 앤 드롭
+                    </button>
+                </div>
+                <p class="text-xs text-slate-500 pt-1">학생 개인정보 보호를 위해 OCR·바이너리·픽셀 분석 모두 외부 전송 없이 현재 브라우저 내에서만 실행됩니다.</p>
+            </div>
+        </section>
+
+        <!-- 분석 대시보드 (초기 숨김) -->
+        <div id="dashboardSection" class="hidden space-y-6">
+
+            <!-- 상단 파일 정보 & 액션 바 -->
+            <div class="bg-slate-900 rounded-2xl border border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="p-2.5 bg-slate-800 rounded-xl text-indigo-400 shrink-0 no-print">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 id="fileNameDisplay" class="font-bold text-white print-dark-text text-sm sm:text-base truncate">파일명.jpg</h3>
+                        <p id="fileMetaSummary" class="text-xs text-slate-400 print-muted-text">분석 중...</p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0 no-print">
+                    <button type="button" id="copyReportBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition-colors flex items-center gap-1.5">
+                        <span>📋 판별 리포트 복사</span>
+                    </button>
+                    <button type="button" id="printReportBtn" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-3.5 py-2 rounded-xl border border-slate-700 transition-colors flex items-center gap-1.5">
+                        <span>🖨️ 인쇄 / PDF 저장</span>
+                    </button>
+                    <button type="button" id="resetBtn" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold px-3.5 py-2 rounded-xl border border-slate-700 transition-colors">
+                        다른 파일 검사
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. 4단계 오탐 방지 종합 판정 배너 -->
+            <section id="verdictBanner" class="rounded-2xl border p-5 sm:p-6 shadow-xl transition-all">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div class="flex items-start gap-4">
+                        <div id="verdictIcon" class="text-3xl sm:text-4xl leading-none shrink-0 mt-0.5">🔍</div>
+                        <div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span id="verdictLevelTag" class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full">분석 중</span>
+                                <h2 id="verdictTitle" class="text-lg sm:text-xl font-black text-white print-dark-text">정밀 포렌식 스캔 진행 중...</h2>
+                            </div>
+                            <p id="verdictDesc" class="text-sm mt-1.5 leading-relaxed opacity-90 print-muted-text"></p>
+                            <div id="verdictActionBox" class="mt-3 p-3 rounded-xl bg-slate-950/50 border border-white/10 text-xs leading-relaxed">
+                                <span class="font-bold text-white print-dark-text">📌 교사 권장 행정 조치: </span>
+                                <span id="verdictActionText" class="text-slate-200 print-muted-text"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- CRITICAL 판정 시 표시되는 "잡았다 요놈!" 배지 -->
+                    <div id="caughtBadge" class="hidden no-print shrink-0 flex items-center gap-3 bg-rose-950/90 border-2 border-rose-500/80 rounded-2xl p-3 shadow-lg shadow-rose-950/60">
+                        <img id="caughtBadgeImg" src="" alt="잡았다 요놈" class="w-16 h-16 rounded-xl object-cover border border-rose-400/50 bg-slate-950">
+                        <div class="pr-2">
+                            <div class="text-sm font-black text-rose-300 tracking-tight">잡았다 요놈!!</div>
+                            <div id="caughtBadgeSub" class="text-[11px] font-semibold text-rose-200/90 mt-0.5">위·변조 결정적 증거 포착</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. [NEW v6.0] 서류 내용·날짜 논리 모순 & 숫자 국소 변조 검증 센터 -->
+            <section id="docLogicSection" class="bg-slate-900 rounded-2xl border border-indigo-500/40 shadow-xl overflow-hidden">
+                <div class="p-4 sm:p-5 bg-indigo-950/30 border-b border-indigo-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h3 class="text-base font-bold text-white print-dark-text">📅 서류 날짜·논리 모순 & 숫자 뭉개짐 자동 검증 (100% 로컬 OCR)</h3>
+                            <span id="ocrStatusPill" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">대기 중</span>
+                        </div>
+                        <p class="text-xs text-slate-400 print-muted-text mt-0.5">
+                            "발행일이 12월 8일인데 통원일이 12월 11일" 같은 <strong>시간선 모순</strong>, <strong>기간 계산 오류</strong>, <strong>11/17처럼 뭉개진 숫자</strong>를 자동으로 판독합니다.
+                        </p>
+                    </div>
+                    <div class="no-print flex items-center gap-2 shrink-0">
+                        <button type="button" id="rerunOcrBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-colors">
+                            🔄 OCR 다시 판독
+                        </button>
+                    </div>
+                </div>
+
+                <!-- OCR 진행률 바 -->
+                <div id="ocrProgressWrap" class="hidden px-4 sm:px-5 py-3 bg-slate-950/70 border-b border-slate-800">
+                    <div class="flex items-center justify-between text-xs mb-1.5">
+                        <span id="ocrProgressLabel" class="text-indigo-300 font-semibold">로컬 한글/숫자 OCR 엔진 초기화 중...</span>
+                        <span id="ocrProgressPct" class="font-mono text-indigo-400 font-bold">0%</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="ocrProgressBar" class="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all duration-200" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <div class="p-4 sm:p-5 space-y-5">
+                    <!-- 자동 탐지된 논리 모순 알림 목록 -->
+                    <div id="logicAlertsContainer" class="space-y-2.5">
+                        <div class="text-xs text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl p-3.5">
+                            OCR 판독이 완료되면 발행일 역전, 기간 불일치, 미래 날짜, 숫자 뭉개짐 경고가 여기에 자동 표시됩니다. 아래 입력란에 날짜를 직접 입력해 즉시 검증할 수도 있습니다.
+                        </div>
+                    </div>
+
+                    <!-- OCR 자동 추출 + 교사 1초 보정 입력 패널 -->
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div class="text-xs font-bold text-slate-200">
+                                ✍️ 추출된 핵심 날짜 (종이 구김 등으로 OCR 오인식 시 교사가 바로 수정하면 즉시 재판정됩니다)
+                            </div>
+                            <button type="button" id="clearLogicInputsBtn" class="no-print text-[11px] text-slate-400 hover:text-slate-200 underline self-start sm:self-auto">
+                                입력값 초기화
+                            </button>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div>
+                                <label for="inputVisitStart" class="block text-[11px] font-semibold text-slate-400 mb-1">통원/입원 시작일</label>
+                                <input type="date" id="inputVisitStart" class="w-full bg-slate-900 border border-slate-700 focus:border-indigo-500 rounded-lg px-3 py-2 text-xs text-white focus:outline-none">
+                            </div>
+                            <div>
+                                <label for="inputVisitEnd" class="block text-[11px] font-semibold text-slate-400 mb-1">통원/입원 종료일</label>
+                                <input type="date" id="inputVisitEnd" class="w-full bg-slate-900 border border-slate-700 focus:border-indigo-500 rounded-lg px-3 py-2 text-xs text-white focus:outline-none">
+                            </div>
+                            <div>
+                                <label for="inputStatedDays" class="block text-[11px] font-semibold text-slate-400 mb-1">서류 표기 일수 (총 N일간)</label>
+                                <input type="number" id="inputStatedDays" min="1" max="365" placeholder="예: 1" class="w-full bg-slate-900 border border-slate-700 focus:border-indigo-500 rounded-lg px-3 py-2 text-xs text-white focus:outline-none">
+                            </div>
+                            <div>
+                                <label for="inputIssueDate" class="block text-[11px] font-semibold text-rose-300 mb-1">서류 발행일 (발급일)</label>
+                                <input type="date" id="inputIssueDate" class="w-full bg-slate-900 border border-rose-500/50 focus:border-rose-400 rounded-lg px-3 py-2 text-xs text-white focus:outline-none">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- OCR 탐지 날짜·숫자 토큰 신뢰도 & 국소 배경 노이즈 이상 분석 -->
+                    <div id="suspiciousTokensWrap" class="hidden space-y-2.5">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                            <h4 class="text-xs font-bold text-amber-300">🔎 날짜·숫자 영역 국소 변조 의심 점검 (클릭 시 3.5배 돋보기로 즉시 이동)</h4>
+                            <span class="text-[11px] text-slate-400">인식 신뢰도가 낮거나(뭉개짐) 주변 종이 대비 노이즈 편차가 큰 숫자를 표시합니다.</span>
+                        </div>
+                        <div id="suspiciousTokensGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            <!-- JS 동적 렌더링 -->
+                        </div>
+                    </div>
+
+                    <!-- 교사 육안 숫자/내용 변조 확정 체크박스 -->
+                    <label class="no-print flex items-start sm:items-center gap-3 p-3.5 rounded-xl bg-rose-950/30 border border-rose-800/50 hover:border-rose-500/70 cursor-pointer transition-colors">
+                        <input type="checkbox" id="manualTamperCheck" class="mt-0.5 sm:mt-0 w-5 h-5 accent-rose-500 rounded shrink-0">
+                        <div class="text-xs sm:text-sm">
+                            <span class="font-bold text-rose-300">통원 날짜·숫자 영역의 글꼴 뭉개짐/덧씌움(예: 11/17 혼동) 또는 서류 내용 조작을 육안으로 확인함</span>
+                            <p class="text-xs text-rose-200/70 mt-0.5">체크 시 상단 종합 판정이 즉시 <strong>🔴 CRITICAL (서류 변조/모순 확정)</strong>으로 갱신되며 리포트에 기록됩니다.</p>
+                        </div>
+                    </label>
+
+                    <!-- OCR 원문 텍스트 접기/펼치기 -->
+                    <details class="group">
+                        <summary class="cursor-pointer select-none text-xs font-bold text-indigo-400 hover:text-indigo-300">
+                            ▶ 로컬 OCR 추출 텍스트 원문 펼치기
+                        </summary>
+                        <pre id="rawOcrTextPre" class="mt-2 p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono text-slate-300 overflow-x-auto max-h-56 whitespace-pre-wrap leading-relaxed">OCR 판독 대기 중...</pre>
+                    </details>
+                </div>
+            </section>
+
+            <!-- 4. C2PA 디지털 출처 증명서 한국어 번역 카드 (탐지 시 표시) -->
+            <section id="c2paCardSection" class="hidden bg-slate-900 rounded-2xl border border-rose-500/40 shadow-xl overflow-hidden">
+                <div class="p-4 sm:p-5 bg-rose-950/30 border-b border-rose-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-base font-bold text-rose-200 print-dark-text">📜 C2PA 디지털 출처 증명서 한국어 판독</h3>
+                        <p class="text-xs text-rose-300/80 print-muted-text mt-0.5">파일 내부 바이너리에서 추출한 콘텐츠 자격 증명(Content Credentials) 요약입니다.</p>
+                    </div>
+                    <a href="https://verify.contentauthenticity.org/" target="_blank" rel="noopener noreferrer" class="no-print inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-colors shrink-0">
+                        <span>공식 C2PA 검증기에서 확인</span>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                        </svg>
+                    </a>
+                </div>
+                <div class="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+                        <div class="text-[11px] font-semibold text-slate-400">서명 기관 (Signing Authority)</div>
+                        <div id="c2paAuthority" class="text-sm font-bold text-white print-dark-text mt-1">-</div>
+                    </div>
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+                        <div class="text-[11px] font-semibold text-slate-400">사용 도구 (Tool Used)</div>
+                        <div id="c2paTool" class="text-sm font-bold text-white print-dark-text mt-1">-</div>
+                    </div>
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+                        <div class="text-[11px] font-semibold text-slate-400">작업 유형 (Action Type)</div>
+                        <div id="c2paAction" class="text-sm font-bold text-white print-dark-text mt-1">-</div>
+                    </div>
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+                        <div class="text-[11px] font-semibold text-slate-400">AI 생성 여부 (AI Status)</div>
+                        <div id="c2paAiStatus" class="text-sm font-bold text-rose-400 mt-1">-</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. 항목별 포렌식 체크리스트 테이블 -->
+            <section class="bg-slate-900 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+                <div class="p-4 sm:p-5 border-b border-slate-800">
+                    <h3 class="text-base font-bold text-white print-dark-text">항목별 포렌식·논리 정밀 판별 근거</h3>
+                    <p class="text-xs text-slate-400 print-muted-text mt-0.5">카카오톡 전송 등으로 EXIF가 누락된 원본 사진은 오탐 방지를 위해 '정보 없음(INFO)'으로 분류하되, 날짜 논리 모순은 즉시 CRITICAL로 잡아냅니다.</p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-950/60 border-b border-slate-800 text-xs font-semibold text-slate-400">
+                                <th class="py-3 px-4 w-56">검사 기준</th>
+                                <th class="py-3 px-4 w-28 text-center">판정 상태</th>
+                                <th class="py-3 px-4">탐지 근거 및 상세 설명</th>
+                            </tr>
+                        </thead>
+                        <tbody id="checklistBody" class="divide-y divide-slate-800/70 text-xs sm:text-sm">
+                            <!-- JS 동적 렌더링 -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- 6. 4-Mode 시각적 포렌식 워크벤치 (육안 대조 전용) -->
+            <section id="workbenchSection" class="bg-slate-900 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+                <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div>
+                        <h3 class="text-base font-bold text-white print-dark-text">시각적 포렌식 워크벤치 (육안 정밀 대조용)</h3>
+                        <p class="text-xs text-slate-400 print-muted-text mt-0.5">같은 줄의 다른 글자들과 비교해 <strong>특정 날짜 숫자만 폰트 굵기·선명도·주변 노이즈가 유독 다른지</strong> 확인하세요.</p>
+                    </div>
+                    <div class="no-print flex flex-wrap gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
+                        <button type="button" data-mode="split" class="mode-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white transition-colors">↔️ 반반 비교</button>
+                        <button type="button" data-mode="loupe" class="mode-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition-colors">🔍 3.5배 정밀 돋보기</button>
+                        <button type="button" data-mode="noise" class="mode-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition-colors">📡 종이 질감·노이즈</button>
+                        <button type="button" data-mode="heatmap" class="mode-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition-colors">🔥 참고용 ELA 히트맵</button>
+                    </div>
+                </div>
+
+                <!-- 공통 컨트롤 바 -->
+                <div class="no-print px-4 sm:px-5 py-3 bg-slate-950/60 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div class="flex flex-wrap items-center gap-4">
+                        <div class="flex items-center gap-2">
+                            <label for="elaScaleSlider" class="text-slate-400 font-medium">ELA 증폭:</label>
+                            <input type="range" id="elaScaleSlider" min="5" max="50" value="20" class="w-24 accent-indigo-500 cursor-pointer">
+                            <span id="elaScaleValue" class="font-bold text-indigo-400 w-8">20x</span>
+                        </div>
+                        <div id="heatmapOpacityControl" class="hidden flex items-center gap-2">
+                            <label for="heatmapOpacitySlider" class="text-slate-400 font-medium">히트맵 투명도:</label>
+                            <input type="range" id="heatmapOpacitySlider" min="10" max="90" value="50" class="w-24 accent-rose-500 cursor-pointer">
+                            <span id="heatmapOpacityValue" class="font-bold text-rose-400 w-8">50%</span>
+                        </div>
+                    </div>
+                    <span id="workbenchHint" class="text-slate-400">가운데 보라색 선을 좌우로 드래그하여 원본과 ELA 결과를 비교하세요.</span>
+                </div>
+
+                <!-- 워크벤치 뷰 영역 -->
+                <div class="p-4 sm:p-5">
+                    <!-- Mode 1: 반반 비교 슬라이더 -->
+                    <div id="modeSplitView" class="space-y-2">
+                        <div class="flex justify-between text-[11px] font-bold px-1">
+                            <span class="text-slate-300">◀ 왼쪽: 원본 이미지</span>
+                            <span class="text-indigo-400">오른쪽: ELA 압축 오차 (JPEG 90%) ▶</span>
+                        </div>
+                        <div id="splitWrapper" class="split-container checker-bg rounded-xl border border-slate-800 mx-auto flex items-center justify-center bg-black" style="max-height: 520px;">
+                            <canvas id="splitCanvas" class="block max-w-full max-h-[520px] object-contain"></canvas>
+                            <div id="splitHandle" class="split-handle" style="left: 50%;">
+                                <div class="split-knob">↔</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Mode 2: 클릭 고정 3.5배 정밀 돋보기 -->
+                    <div id="modeLoupeView" class="hidden space-y-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                            <span class="text-slate-300">원본 이미지의 <strong>날짜·직인</strong>에 마우스를 올리거나 <strong>클릭하여 좌표를 고정</strong>하세요.</span>
+                            <span id="loupeStatusBadge" class="font-mono text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 text-indigo-300 border border-slate-700 self-start">이동 모드 (클릭 시 고정)</span>
+                        </div>
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                            <div class="lg:col-span-5 checker-bg rounded-xl border border-slate-800 p-2 flex items-center justify-center relative">
+                                <canvas id="loupeBaseCanvas" class="max-w-full max-h-[380px] object-contain cursor-crosshair rounded"></canvas>
+                            </div>
+                            <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div class="bg-slate-950 rounded-xl border border-slate-800 p-2.5 space-y-1.5">
+                                    <div class="text-[11px] font-bold text-slate-300 text-center">원본 (3.5x)</div>
+                                    <canvas id="loupeOrigCanvas" width="220" height="220" class="w-full aspect-square bg-slate-900 rounded-lg border border-slate-800"></canvas>
+                                </div>
+                                <div class="bg-slate-950 rounded-xl border border-slate-800 p-2.5 space-y-1.5">
+                                    <div class="text-[11px] font-bold text-indigo-300 text-center">ELA 압축 오차 (3.5x)</div>
+                                    <canvas id="loupeElaCanvas" width="220" height="220" class="w-full aspect-square bg-black rounded-lg border border-slate-800"></canvas>
+                                </div>
+                                <div class="bg-slate-950 rounded-xl border border-slate-800 p-2.5 space-y-1.5">
+                                    <div class="text-[11px] font-bold text-emerald-300 text-center">라플라시안 노이즈 (3.5x)</div>
+                                    <canvas id="loupeNoiseCanvas" width="220" height="220" class="w-full aspect-square bg-black rounded-lg border border-slate-800"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Mode 3: 종이 질감·노이즈 분석 -->
+                    <div id="modeNoiseView" class="hidden space-y-2">
+                        <p class="text-xs text-slate-400">3×3 라플라시안 고주파 필터 결과입니다. 수정된 날짜 주변의 종이 배경이 주변보다 지나치게 매끄럽거나(검게 뭉개짐) 노이즈 결이 다르면 편집을 의심할 수 있습니다.</p>
+                        <div class="bg-black rounded-xl border border-slate-800 p-2 flex items-center justify-center">
+                            <canvas id="noiseFullCanvas" class="max-w-full max-h-[500px] object-contain rounded"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Mode 4: 참고용 ELA 히트맵 -->
+                    <div id="modeHeatmapView" class="hidden space-y-2">
+                        <div class="p-3 rounded-xl bg-amber-950/30 border border-amber-700/40 text-xs text-amber-200/90">
+                            <strong>참고용 시각화 안내:</strong> 흰 종이 위의 검은 글자, 표 테두리, 빨간 병원 직인은 <strong>100% 원본이어도</strong> 자연스럽게 붉게 표시됩니다. 같은 줄의 글자들끼리 색상 강도가 유독 다른지 비교하는 용도로 활용하세요.
+                        </div>
+                        <div class="bg-black rounded-xl border border-slate-800 p-2 flex items-center justify-center">
+                            <canvas id="heatmapFullCanvas" class="max-w-full max-h-[500px] object-contain rounded"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 7. 모서리 4배 AI 워터마크 확대 검사기 -->
+            <section class="bg-slate-900 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+                <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-base font-bold text-white print-dark-text">모서리 4배 AI 워터마크 정밀 확대 검사 (Sobel 윤곽선 동시 대조)</h3>
+                        <p class="text-xs text-slate-400 print-muted-text mt-0.5">제미나이(Gemini) 4각 별표 로고 등 반투명 AI 워터마크가 주로 위치하는 모서리를 4배 확대하고 윤곽선 필터를 나란히 보여줍니다.</p>
+                    </div>
+                    <button type="button" id="toggleCornerPositionBtn" class="no-print bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors shrink-0">
+                        🔄 상단 모서리(좌상/우상)로 전환
+                    </button>
+                </div>
+
+                <div class="p-4 sm:p-5 space-y-4">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div class="bg-slate-950 rounded-xl border border-slate-800 p-3.5 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span id="corner1Label" class="text-xs font-bold text-amber-300">우측 하단 모서리 (Gemini 별표 로고 주요 위치)</span>
+                                <span class="text-[11px] text-slate-500">4배 확대</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <div class="space-y-1">
+                                    <div class="text-[10px] text-slate-400 text-center">원본 4x</div>
+                                    <div class="checker-bg rounded-lg border border-slate-800 h-40 flex items-center justify-center overflow-hidden">
+                                        <canvas id="corner1Orig" class="max-w-full max-h-full object-contain"></canvas>
+                                    </div>
+                                </div>
+                                <div class="space-y-1">
+                                    <div class="text-[10px] text-indigo-300 text-center">Sobel 윤곽선 강조</div>
+                                    <div class="bg-black rounded-lg border border-slate-800 h-40 flex items-center justify-center overflow-hidden">
+                                        <canvas id="corner1Sobel" class="max-w-full max-h-full object-contain"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-slate-950 rounded-xl border border-slate-800 p-3.5 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span id="corner2Label" class="text-xs font-bold text-slate-300">좌측 하단 모서리 (기타 AI/앱 워터마크 위치)</span>
+                                <span class="text-[11px] text-slate-500">4배 확대</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <div class="space-y-1">
+                                    <div class="text-[10px] text-slate-400 text-center">원본 4x</div>
+                                    <div class="checker-bg rounded-lg border border-slate-800 h-40 flex items-center justify-center overflow-hidden">
+                                        <canvas id="corner2Orig" class="max-w-full max-h-full object-contain"></canvas>
+                                    </div>
+                                </div>
+                                <div class="space-y-1">
+                                    <div class="text-[10px] text-indigo-300 text-center">Sobel 윤곽선 강조</div>
+                                    <div class="bg-black rounded-lg border border-slate-800 h-40 flex items-center justify-center overflow-hidden">
+                                        <canvas id="corner2Sobel" class="max-w-full max-h-full object-contain"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <label class="no-print flex items-start sm:items-center gap-3 p-3.5 rounded-xl bg-rose-950/30 border border-rose-800/50 hover:border-rose-500/70 cursor-pointer transition-colors">
+                        <input type="checkbox" id="manualWatermarkCheck" class="mt-0.5 sm:mt-0 w-5 h-5 accent-rose-500 rounded shrink-0">
+                        <div class="text-xs sm:text-sm">
+                            <span class="font-bold text-rose-300">모서리에서 AI 워터마크(별표 로고 등)를 육안으로 확인함</span>
+                            <p class="text-xs text-rose-200/70 mt-0.5">체크 시 상단 종합 판정이 즉시 <strong>🔴 CRITICAL (AI 생성/편집 흔적 확정)</strong>으로 갱신됩니다.</p>
+                        </div>
+                    </label>
+                </div>
+            </section>
+
+            <!-- 8. 바이너리 '스모킹 건' 원문 하이라이터 & 전체 메타데이터 -->
+            <section class="bg-slate-900 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+                <div class="p-4 sm:p-5 border-b border-slate-800">
+                    <h3 class="text-base font-bold text-white print-dark-text">바이너리 '스모킹 건' 원문 하이라이터 & EXIF 상세</h3>
+                    <p class="text-xs text-slate-400 print-muted-text mt-0.5">파일 원시 바이트에서 탐지된 정확한 오프셋(Offset 0x...)과 AI/C2PA 키워드를 빨간색으로 강조해 보여줍니다.</p>
+                </div>
+                <div class="p-4 sm:p-5 space-y-4">
+                    <div id="smokingGunViewer" class="bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 overflow-x-auto max-h-64 space-y-2 leading-relaxed">
+                    </div>
+                    <details class="group">
+                        <summary class="cursor-pointer select-none text-xs font-bold text-indigo-400 hover:text-indigo-300">
+                            ▶ 전체 EXIF / XMP / IPTC 메타데이터 원문 펼치기
+                        </summary>
+                        <pre id="rawExifPre" class="mt-2 p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono text-slate-300 overflow-x-auto max-h-64 leading-relaxed"></pre>
+                    </details>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <footer class="border-t border-slate-900 py-5 text-center text-xs text-slate-500">
+        잡았다 요놈 v6.0 — 교내 행정·교육용 1차 포렌식·논리 모순 스크리닝 도구 (최종 진위 확정은 종이 원본 및 발급 기관 대조 원칙)
+    </footer>
+
+    <script>
+        // =====================================================================
+        // 0. 버전 & GitHub 자동 업데이트 설정
+        // =====================================================================
+        const APP_VERSION = '6.0.0';
+        const GITHUB_OWNER = 'wonsanggo-ai';
+        const GITHUB_REPO = 'jabatta-yonom';
+        const GITHUB_BRANCH = 'main';
+        const GITHUB_PAGES_URL = `https://${GITHUB_OWNER}.github.io/${GITHUB_REPO}/`;
+        const VERSION_JSON_URL = `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/${GITHUB_BRANCH}/version.json`;
+        const RAW_HTML_URL = `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/${GITHUB_BRANCH}/index.html`;
+
+        function compareVersions(v1, v2) {
+            const a = String(v1).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+            const b = String(v2).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+            for (let i = 0; i < Math.max(a.length, b.length); i++) {
+                const diff = (a[i] || 0) - (b[i] || 0);
+                if (diff !== 0) return diff;
+            }
+            return 0;
+        }
+
+        async function checkGitHubUpdate(manualTrigger = false) {
+            const dot = document.getElementById('updateStatusDot');
+            const label = document.getElementById('updateBtnLabel');
+            const banner = document.getElementById('updateBanner');
+            const bannerMsg = document.getElementById('updateBannerMsg');
+
+            if (manualTrigger) label.textContent = '확인 중...';
+            try {
+                const res = await fetch(`${VERSION_JSON_URL}?t=${Date.now()}`, { cache: 'no-store' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const info = await res.json();
+                if (info && info.version && compareVersions(info.version, APP_VERSION) > 0) {
+                    dot.className = 'w-2 h-2 rounded-full bg-rose-400 animate-pulse';
+                    label.textContent = `업데이트 v${info.version}`;
+                    bannerMsg.textContent = `GitHub에 새 버전 v${info.version}이 배포되었습니다! ${info.notes ? `(${info.notes})` : ''}`;
+                    banner.classList.remove('hidden');
+                    if (manualTrigger) showToast(`새 버전 v${info.version}이 있습니다! 상단 배너에서 업데이트하세요.`);
+                } else {
+                    dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                    label.textContent = `최신 v${APP_VERSION}`;
+                    if (manualTrigger) showToast(`현재 최신 버전(v${APP_VERSION})을 사용 중입니다.`);
+                }
+            } catch (err) {
+                dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+                label.textContent = `v${APP_VERSION}`;
+                if (manualTrigger) showToast('오프라인 상태이거나 GitHub 버전 정보를 불러올 수 없습니다.');
+            }
+        }
+
+        document.getElementById('checkUpdateBtn').addEventListener('click', () => checkGitHubUpdate(true));
+        document.getElementById('dismissUpdateBtn').addEventListener('click', () => {
+            document.getElementById('updateBanner').classList.add('hidden');
+        });
+        document.getElementById('downloadLatestHtmlBtn').addEventListener('click', async () => {
+            try {
+                showToast('GitHub에서 최신 HTML 파일을 다운로드하는 중...');
+                const res = await fetch(`${RAW_HTML_URL}?t=${Date.now()}`, { cache: 'no-store' });
+                if (!res.ok) throw new Error('다운로드 실패');
+                const htmlText = await res.text();
+                const blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = '잡았다요놈_최신.html';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('최신 HTML 파일이 다운로드되었습니다!');
+            } catch (e) {
+                window.open(GITHUB_PAGES_URL, '_blank', 'noopener');
+            }
+        });
+
+        // 페이지 로드 시 자동 버전 체크
+        setTimeout(() => checkGitHubUpdate(false), 800);
+
+        // =====================================================================
+        // 1. 기본 내장 고대비 SVG 캐릭터 아이콘
+        // =====================================================================
+        const DEFAULT_SVG_ICON = `
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+                <defs>
+                    <radialGradient id="spot" cx="50%" cy="45%" r="55%">
+                        <stop offset="0%" stop-color="#f8fafc"/>
+                        <stop offset="55%" stop-color="#94a3b8"/>
+                        <stop offset="100%" stop-color="#0f172a"/>
+                    </radialGradient>
+                    <linearGradient id="beam" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45"/>
+                        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+                    </linearGradient>
+                </defs>
+                <rect width="120" height="120" rx="22" fill="#0f172a"/>
+                <circle cx="60" cy="58" r="54" fill="url(#spot)"/>
+                <path d="M22 46 Q60 14 98 46 Z" fill="#1e293b" stroke="#0f172a" stroke-width="3"/>
+                <path d="M18 48 Q60 36 102 48 Q60 56 18 48 Z" fill="#020617"/>
+                <polygon points="60,24 63,31 70,31 64,35 66,42 60,38 54,42 56,35 50,31 57,31" fill="#e2e8f0"/>
+                <circle cx="24" cy="68" r="10" fill="#cbd5e1" stroke="#0f172a" stroke-width="3"/>
+                <circle cx="96" cy="68" r="10" fill="#cbd5e1" stroke="#0f172a" stroke-width="3"/>
+                <ellipse cx="60" cy="74" rx="34" ry="30" fill="#e2e8f0" stroke="#0f172a" stroke-width="3"/>
+                <ellipse cx="46" cy="67" rx="11" ry="13" fill="#ffffff" stroke="#0f172a" stroke-width="3"/>
+                <ellipse cx="74" cy="67" rx="11" ry="13" fill="#ffffff" stroke="#0f172a" stroke-width="3"/>
+                <circle cx="48" cy="67" r="4.5" fill="#020617"/>
+                <circle cx="72" cy="67" r="4.5" fill="#020617"/>
+                <circle cx="49.5" cy="65" r="1.5" fill="#ffffff"/>
+                <circle cx="73.5" cy="65" r="1.5" fill="#ffffff"/>
+                <ellipse cx="60" cy="81" rx="6" ry="4" fill="#0f172a"/>
+                <path d="M47 88 Q60 100 73 88" fill="none" stroke="#0f172a" stroke-width="3.5" stroke-linecap="round"/>
+                <polygon points="82,0 112,0 92,120 68,120" fill="url(#beam)"/>
+            </svg>
+        `.trim();
+
+        const DEFAULT_ICON_DATA_URI = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(DEFAULT_SVG_ICON);
+        const STORAGE_ICON_KEY = 'jabatta_yonom_custom_icon_v5';
+
+        // DOM 참조
+        const dynamicFavicon = document.getElementById('dynamicFavicon');
+        const headerLogoImg = document.getElementById('headerLogoImg');
+        const caughtBadgeImg = document.getElementById('caughtBadgeImg');
+        const caughtBadgeSub = document.getElementById('caughtBadgeSub');
+        const headerIconBtn = document.getElementById('headerIconBtn');
+        const changeIconTextBtn = document.getElementById('changeIconTextBtn');
+        const resetIconBtn = document.getElementById('resetIconBtn');
+        const customIconInput = document.getElementById('customIconInput');
+
+        const uploadSection = document.getElementById('uploadSection');
+        const fileInput = document.getElementById('fileInput');
+        const selectFileBtn = document.getElementById('selectFileBtn');
+        const dashboardSection = document.getElementById('dashboardSection');
+        const resetBtn = document.getElementById('resetBtn');
+        const copyReportBtn = document.getElementById('copyReportBtn');
+        const printReportBtn = document.getElementById('printReportBtn');
+
+        const fileNameDisplay = document.getElementById('fileNameDisplay');
+        const fileMetaSummary = document.getElementById('fileMetaSummary');
+        const verdictBanner = document.getElementById('verdictBanner');
+        const verdictIcon = document.getElementById('verdictIcon');
+        const verdictLevelTag = document.getElementById('verdictLevelTag');
+        const verdictTitle = document.getElementById('verdictTitle');
+        const verdictDesc = document.getElementById('verdictDesc');
+        const verdictActionText = document.getElementById('verdictActionText');
+        const caughtBadge = document.getElementById('caughtBadge');
+
+        // OCR & 논리 검증 DOM
+        const ocrStatusPill = document.getElementById('ocrStatusPill');
+        const ocrProgressWrap = document.getElementById('ocrProgressWrap');
+        const ocrProgressLabel = document.getElementById('ocrProgressLabel');
+        const ocrProgressPct = document.getElementById('ocrProgressPct');
+        const ocrProgressBar = document.getElementById('ocrProgressBar');
+        const logicAlertsContainer = document.getElementById('logicAlertsContainer');
+        const inputVisitStart = document.getElementById('inputVisitStart');
+        const inputVisitEnd = document.getElementById('inputVisitEnd');
+        const inputStatedDays = document.getElementById('inputStatedDays');
+        const inputIssueDate = document.getElementById('inputIssueDate');
+        const clearLogicInputsBtn = document.getElementById('clearLogicInputsBtn');
+        const rerunOcrBtn = document.getElementById('rerunOcrBtn');
+        const suspiciousTokensWrap = document.getElementById('suspiciousTokensWrap');
+        const suspiciousTokensGrid = document.getElementById('suspiciousTokensGrid');
+        const manualTamperCheck = document.getElementById('manualTamperCheck');
+        const rawOcrTextPre = document.getElementById('rawOcrTextPre');
+
+        const c2paCardSection = document.getElementById('c2paCardSection');
+        const c2paAuthority = document.getElementById('c2paAuthority');
+        const c2paTool = document.getElementById('c2paTool');
+        const c2paAction = document.getElementById('c2paAction');
+        const c2paAiStatus = document.getElementById('c2paAiStatus');
+
+        const checklistBody = document.getElementById('checklistBody');
+        const smokingGunViewer = document.getElementById('smokingGunViewer');
+        const rawExifPre = document.getElementById('rawExifPre');
+
+        const elaScaleSlider = document.getElementById('elaScaleSlider');
+        const elaScaleValue = document.getElementById('elaScaleValue');
+        const heatmapOpacitySlider = document.getElementById('heatmapOpacitySlider');
+        const heatmapOpacityValue = document.getElementById('heatmapOpacityValue');
+        const heatmapOpacityControl = document.getElementById('heatmapOpacityControl');
+        const workbenchHint = document.getElementById('workbenchHint');
+
+        const splitCanvas = document.getElementById('splitCanvas');
+        const splitHandle = document.getElementById('splitHandle');
+        const splitWrapper = document.getElementById('splitWrapper');
+
+        const loupeBaseCanvas = document.getElementById('loupeBaseCanvas');
+        const loupeOrigCanvas = document.getElementById('loupeOrigCanvas');
+        const loupeElaCanvas = document.getElementById('loupeElaCanvas');
+        const loupeNoiseCanvas = document.getElementById('loupeNoiseCanvas');
+        const loupeStatusBadge = document.getElementById('loupeStatusBadge');
+
+        const noiseFullCanvas = document.getElementById('noiseFullCanvas');
+        const heatmapFullCanvas = document.getElementById('heatmapFullCanvas');
+
+        const toggleCornerPositionBtn = document.getElementById('toggleCornerPositionBtn');
+        const corner1Label = document.getElementById('corner1Label');
+        const corner2Label = document.getElementById('corner2Label');
+        const corner1Orig = document.getElementById('corner1Orig');
+        const corner1Sobel = document.getElementById('corner1Sobel');
+        const corner2Orig = document.getElementById('corner2Orig');
+        const corner2Sobel = document.getElementById('corner2Sobel');
+        const manualWatermarkCheck = document.getElementById('manualWatermarkCheck');
+
+        const toastBox = document.getElementById('toastBox');
+        const toastText = document.getElementById('toastText');
+
+        // 전역 상태
+        let currentAnalysis = null;
+        let currentImage = null;
+        let currentFileObj = null;
+        let baseOrigCanvas = document.createElement('canvas');
+        let baseElaCanvas = document.createElement('canvas');
+        let baseNoiseCanvas = document.createElement('canvas');
+        let origImageData = null;
+        let recompImageData = null;
+        let noiseGrayArray = null; // 라플라시안 노이즈 맵 (국소 이상 탐지용)
+        let splitRatio = 0.5;
+        let isDraggingSplit = false;
+        let isLoupeLocked = false;
+        let loupeCoord = { x: 0, y: 0 };
+        let showTopCorners = false;
+        let activeOcrRunId = 0;
+
+        // =====================================================================
+        // 2. 커스텀 아이콘 관리
+        // =====================================================================
+        function applyAppIcon(src, isCustom) {
+            headerLogoImg.src = src;
+            caughtBadgeImg.src = src;
+            dynamicFavicon.href = src;
+            resetIconBtn.classList.toggle('hidden', !isCustom);
+        }
+
+        function initAppIcon() {
+            try {
+                const saved = localStorage.getItem(STORAGE_ICON_KEY);
+                if (saved && saved.startsWith('data:image/')) {
+                    applyAppIcon(saved, true);
+                    return;
+                }
+            } catch (e) {}
+            applyAppIcon(DEFAULT_ICON_DATA_URI, false);
+        }
+
+        headerIconBtn.addEventListener('click', () => customIconInput.click());
+        changeIconTextBtn.addEventListener('click', () => customIconInput.click());
+        customIconInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file || !file.type.startsWith('image/')) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                applyAppIcon(ev.target.result, true);
+                try { localStorage.setItem(STORAGE_ICON_KEY, ev.target.result); } catch (err) {}
+                showToast('커스텀 아이콘이 적용되었습니다!');
+            };
+            reader.readAsDataURL(file);
+            customIconInput.value = '';
+        });
+        resetIconBtn.addEventListener('click', () => {
+            try { localStorage.removeItem(STORAGE_ICON_KEY); } catch (e) {}
+            applyAppIcon(DEFAULT_ICON_DATA_URI, false);
+            showToast('기본 내장 SVG 아이콘으로 복원되었습니다.');
+        });
+        initAppIcon();
+
+        // =====================================================================
+        // 3. 유틸리티 & 기본 이벤트
+        // =====================================================================
+        function showToast(msg) {
+            toastText.textContent = msg;
+            toastBox.classList.remove('hidden');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => toastBox.classList.add('hidden'), 3400);
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function gcd(a, b) { return b === 0 ? a : gcd(b, a % b); }
+
+        function pad2(n) { return String(n).padStart(2, '0'); }
+        function formatYMD(y, m, d) { return `${y}-${pad2(m)}-${pad2(d)}`; }
+        function parseYMD(str) {
+            if (!str || !/^\d{4}-\d{2}-\d{2}$/.test(str)) return null;
+            const [y, m, d] = str.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+            return dt;
+        }
+
+        selectFileBtn.addEventListener('click', (e) => { e.stopPropagation(); fileInput.click(); });
+        uploadSection.addEventListener('click', () => fileInput.click());
+        uploadSection.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadSection.classList.add('border-indigo-500', 'bg-indigo-950/20');
+        });
+        uploadSection.addEventListener('dragleave', () => {
+            uploadSection.classList.remove('border-indigo-500', 'bg-indigo-950/20');
+        });
+        uploadSection.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadSection.classList.remove('border-indigo-500', 'bg-indigo-950/20');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) processFile(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) processFile(e.target.files[0]);
+        });
+
+        resetBtn.addEventListener('click', () => {
+            activeOcrRunId++;
+            fileInput.value = '';
+            manualWatermarkCheck.checked = false;
+            manualTamperCheck.checked = false;
+            dashboardSection.classList.add('hidden');
+            uploadSection.classList.remove('hidden');
+            currentAnalysis = null;
+            currentImage = null;
+            currentFileObj = null;
+            isLoupeLocked = false;
+        });
+
+        printReportBtn.addEventListener('click', () => window.print());
+
+        copyReportBtn.addEventListener('click', () => {
+            if (!currentAnalysis) return;
+            const text = generateTextReport(currentAnalysis);
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                showToast('행정 기록용 판별 리포트가 클립보드에 복사되었습니다.');
+            } catch (e) {
+                showToast('복사에 실패했습니다.');
+            }
+            document.body.removeChild(ta);
+        });
+
+        manualWatermarkCheck.addEventListener('change', () => {
+            if (currentAnalysis) {
+                currentAnalysis.manualWatermarkConfirmed = manualWatermarkCheck.checked;
+                renderVerdictAndChecklist(currentAnalysis);
+            }
+        });
+
+        manualTamperCheck.addEventListener('change', () => {
+            if (currentAnalysis) {
+                currentAnalysis.manualTamperConfirmed = manualTamperCheck.checked;
+                renderVerdictAndChecklist(currentAnalysis);
+            }
+        });
+
+        [inputVisitStart, inputVisitEnd, inputStatedDays, inputIssueDate].forEach(el => {
+            el.addEventListener('input', () => {
+                if (currentAnalysis) evaluateDocumentLogic();
+            });
+        });
+
+        clearLogicInputsBtn.addEventListener('click', () => {
+            inputVisitStart.value = '';
+            inputVisitEnd.value = '';
+            inputStatedDays.value = '';
+            inputIssueDate.value = '';
+            if (currentAnalysis) evaluateDocumentLogic();
+        });
+
+        rerunOcrBtn.addEventListener('click', () => {
+            if (currentImage && currentAnalysis) {
+                runLocalOcrAnalysis(currentImage, ++activeOcrRunId);
+            }
+        });
+
+        toggleCornerPositionBtn.addEventListener('click', () => {
+            showTopCorners = !showTopCorners;
+            toggleCornerPositionBtn.textContent = showTopCorners
+                ? '🔄 하단 모서리(좌하/우하)로 전환'
+                : '🔄 상단 모서리(좌상/우상)로 전환';
+            if (currentImage) renderCornerInspectors(currentImage);
+        });
+
+        // 워크벤치 4모드 탭 전환
+        const modeTabBtns = document.querySelectorAll('.mode-tab-btn');
+        const modeViews = {
+            split: document.getElementById('modeSplitView'),
+            loupe: document.getElementById('modeLoupeView'),
+            noise: document.getElementById('modeNoiseView'),
+            heatmap: document.getElementById('modeHeatmapView')
+        };
+
+        function switchWorkbenchMode(mode) {
+            modeTabBtns.forEach(b => {
+                const isActive = b.dataset.mode === mode;
+                b.classList.toggle('bg-indigo-600', isActive);
+                b.classList.toggle('text-white', isActive);
+                b.classList.toggle('text-slate-400', !isActive);
+            });
+            Object.keys(modeViews).forEach(k => modeViews[k].classList.toggle('hidden', k !== mode));
+            heatmapOpacityControl.classList.toggle('hidden', mode !== 'heatmap');
+
+            if (mode === 'split') {
+                workbenchHint.textContent = '가운데 보라색 선을 좌우로 드래그하여 원본과 ELA 결과를 비교하세요.';
+                renderSplitCanvas();
+            } else if (mode === 'loupe') {
+                workbenchHint.textContent = '원본 이미지 위를 움직이거나 클릭하여 3.5배 돋보기 좌표를 고정하세요.';
+            } else if (mode === 'noise') {
+                workbenchHint.textContent = '종이 배경의 노이즈 결이 특정 글자 주변에서만 끊기거나 뭉개지는지 확인하세요.';
+            } else if (mode === 'heatmap') {
+                workbenchHint.textContent = '참고용 시각화입니다. 같은 줄의 글자들끼리 붉은 강도가 유독 다른지 비교하세요.';
+                renderHeatmapCanvas();
+            }
+        }
+
+        modeTabBtns.forEach(btn => btn.addEventListener('click', () => switchWorkbenchMode(btn.dataset.mode)));
+
+        // 특정 좌표로 3.5배 돋보기 점프 (의심 숫자 클릭 시 사용)
+        function jumpLoupeTo(normX, normY, labelText) {
+            if (!baseOrigCanvas.width) return;
+            switchWorkbenchMode('loupe');
+            const cx = Math.max(0, Math.min(baseOrigCanvas.width - 1, Math.round(normX * baseOrigCanvas.width)));
+            const cy = Math.max(0, Math.min(baseOrigCanvas.height - 1, Math.round(normY * baseOrigCanvas.height)));
+            isLoupeLocked = true;
+            loupeCoord = { x: cx, y: cy };
+            loupeStatusBadge.textContent = `🔒 [${labelText}] 좌표 고정 (${cx}, ${cy}) — 클릭 시 해제`;
+            updateLoupe(cx, cy);
+            document.getElementById('workbenchSection').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        elaScaleSlider.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value, 10);
+            elaScaleValue.textContent = `${val}x`;
+            if (origImageData && recompImageData) {
+                computeELACanvas(val);
+                renderSplitCanvas();
+                renderHeatmapCanvas();
+                updateLoupe(loupeCoord.x, loupeCoord.y);
+            }
+        });
+
+        heatmapOpacitySlider.addEventListener('input', (e) => {
+            heatmapOpacityValue.textContent = `${e.target.value}%`;
+            renderHeatmapCanvas();
+        });
+
+        // 반반 비교 슬라이더 드래그
+        function updateSplitPosition(clientX) {
+            const rect = splitCanvas.getBoundingClientRect();
+            if (!rect.width) return;
+            splitRatio = Math.max(0.02, Math.min(0.98, (clientX - rect.left) / rect.width));
+            splitHandle.style.left = `${(splitRatio * 100).toFixed(2)}%`;
+            renderSplitCanvas();
+        }
+        splitWrapper.addEventListener('mousedown', (e) => { isDraggingSplit = true; updateSplitPosition(e.clientX); });
+        window.addEventListener('mousemove', (e) => { if (isDraggingSplit) updateSplitPosition(e.clientX); });
+        window.addEventListener('mouseup', () => { isDraggingSplit = false; });
+        splitWrapper.addEventListener('touchstart', (e) => { isDraggingSplit = true; updateSplitPosition(e.touches[0].clientX); }, { passive: true });
+        window.addEventListener('touchmove', (e) => { if (isDraggingSplit && e.touches[0]) updateSplitPosition(e.touches[0].clientX); }, { passive: true });
+        window.addEventListener('touchend', () => { isDraggingSplit = false; });
+
+        // 3.5배 정밀 돋보기 이벤트
+        function getCanvasCoord(canvas, clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const x = Math.max(0, Math.min(canvas.width, Math.floor(((clientX - rect.left) / rect.width) * canvas.width)));
+            const y = Math.max(0, Math.min(canvas.height, Math.floor(((clientY - rect.top) / rect.height) * canvas.height)));
+            return { x, y };
+        }
+        loupeBaseCanvas.addEventListener('mousemove', (e) => {
+            if (isLoupeLocked || !baseOrigCanvas.width) return;
+            loupeCoord = getCanvasCoord(loupeBaseCanvas, e.clientX, e.clientY);
+            updateLoupe(loupeCoord.x, loupeCoord.y);
+        });
+        loupeBaseCanvas.addEventListener('click', (e) => {
+            if (!baseOrigCanvas.width) return;
+            isLoupeLocked = !isLoupeLocked;
+            loupeCoord = getCanvasCoord(loupeBaseCanvas, e.clientX, e.clientY);
+            loupeStatusBadge.textContent = isLoupeLocked
+                ? `🔒 좌표 고정됨 (${loupeCoord.x}, ${loupeCoord.y}) — 다시 클릭 시 해제`
+                : `이동 모드 (${loupeCoord.x}, ${loupeCoord.y}) — 클릭 시 고정`;
+            updateLoupe(loupeCoord.x, loupeCoord.y);
+        });
+
+        // =====================================================================
+        // 4. 핵심 포렌식 + 로컬 OCR 분석 파이프라인
+        // =====================================================================
+        async function processFile(file) {
+            if (!file.type.startsWith('image/')) {
+                showToast('이미지 파일(JPEG, PNG, WebP)만 분석할 수 있습니다.');
+                return;
+            }
+
+            const runId = ++activeOcrRunId;
+            currentFileObj = file;
+            uploadSection.classList.add('hidden');
+            dashboardSection.classList.remove('hidden');
+            manualWatermarkCheck.checked = false;
+            manualTamperCheck.checked = false;
+            inputVisitStart.value = '';
+            inputVisitEnd.value = '';
+            inputStatedDays.value = '';
+            inputIssueDate.value = '';
+            suspiciousTokensWrap.classList.add('hidden');
+            suspiciousTokensGrid.innerHTML = '';
+            rawOcrTextPre.textContent = '로컬 OCR 판독 준비 중...';
+            isLoupeLocked = false;
+            showTopCorners = false;
+            toggleCornerPositionBtn.textContent = '🔄 상단 모서리(좌상/우상)로 전환';
+
+            fileNameDisplay.textContent = file.name;
+            const sizeKB = (file.size / 1024).toFixed(1);
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const bytes = new Uint8Array(arrayBuffer);
+
+                const binaryScan = scanRawBinaryWithOffsets(bytes, file.type);
+
+                let exifData = null;
+                if (typeof exifr !== 'undefined' && exifr.parse) {
+                    try {
+                        exifData = await exifr.parse(file, { xmp: true, iptc: true, icc: true, jfif: true, tiff: true, exif: true });
+                    } catch (e) {}
+                }
+
+                const img = await loadImageFromFile(file);
+                currentImage = img;
+
+                const mp = ((img.width * img.height) / 1000000).toFixed(2);
+                const g = gcd(img.width, img.height);
+                const aspectStr = `${img.width / g}:${img.height / g}`;
+                fileMetaSummary.textContent = `해상도: ${img.width} × ${img.height}px (${mp}MP, 비율 ${aspectStr}) | 크기: ${sizeKB} KB | 형식: ${file.type}`;
+
+                currentAnalysis = evaluateForensics({
+                    fileName: file.name,
+                    fileType: file.type,
+                    sizeKB,
+                    width: img.width,
+                    height: img.height,
+                    mp,
+                    aspectStr,
+                    binaryScan,
+                    exifData,
+                    manualWatermarkConfirmed: false,
+                    manualTamperConfirmed: false,
+                    logicIssues: [], // CRITICAL / WARNING 논리 모순
+                    suspiciousTokens: [], // OCR 저신뢰도 / 노이즈 이상 숫자
+                    ocrDone: false
+                });
+
+                renderVerdictAndChecklist(currentAnalysis);
+                renderC2PACard(currentAnalysis);
+                renderSmokingGunViewer(currentAnalysis);
+                renderCornerInspectors(img);
+                prepareVisualWorkbench(img);
+
+                // 비동기로 100% 로컬 OCR 실행
+                runLocalOcrAnalysis(img, runId);
+
+            } catch (err) {
+                console.error(err);
+                showToast('파일을 분석하는 중 오류가 발생했습니다.');
+            }
+        }
+
+        function loadImageFromFile(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => resolve(img);
+                    img.onerror = reject;
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // =====================================================================
+        // 5. [NEW v6.0] 100% 브라우저 로컬 OCR + 날짜·논리 모순 검증 엔진
+        // =====================================================================
+        async function runLocalOcrAnalysis(img, runId) {
+            if (typeof Tesseract === 'undefined') {
+                ocrStatusPill.textContent = 'OCR 라이브러리 미로드 (수동 입력 가능)';
+                ocrStatusPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+                return;
+            }
+
+            ocrStatusPill.textContent = '로컬 OCR 판독 중...';
+            ocrStatusPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 animate-pulse';
+            ocrProgressWrap.classList.remove('hidden');
+            ocrProgressBar.style.width = '8%';
+            ocrProgressPct.textContent = '8%';
+            ocrProgressLabel.textContent = '서류 전처리(대비 보정) 및 로컬 OCR 엔진 로딩 중...';
+
+            try {
+                // OCR 인식률을 높이기 위해 그레이스케일 + 대비 강조 캔버스 생성
+                const ocrCanvas = document.createElement('canvas');
+                const maxOcrDim = 1600;
+                let ow = img.width, oh = img.height;
+                if (ow > maxOcrDim || oh > maxOcrDim) {
+                    if (ow > oh) { oh = Math.round((oh * maxOcrDim) / ow); ow = maxOcrDim; }
+                    else { ow = Math.round((ow * maxOcrDim) / oh); oh = maxOcrDim; }
+                }
+                ocrCanvas.width = ow;
+                ocrCanvas.height = oh;
+                const octx = ocrCanvas.getContext('2d', { willReadFrequently: true });
+                octx.drawImage(img, 0, 0, ow, oh);
+                const idata = octx.getImageData(0, 0, ow, oh);
+                const d = idata.data;
+                for (let i = 0; i < d.length; i += 4) {
+                    let g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                    // 대비 1.28배 강조
+                    g = Math.max(0, Math.min(255, (g - 128) * 1.28 + 128));
+                    d[i] = d[i + 1] = d[i + 2] = g;
+                }
+                octx.putImageData(idata, 0, 0);
+
+                const result = await Tesseract.recognize(ocrCanvas, 'kor+eng', {
+                    logger: (m) => {
+                        if (runId !== activeOcrRunId) return;
+                        if (m.status === 'recognizing text') {
+                            const pct = Math.max(15, Math.min(99, Math.round((m.progress || 0) * 100)));
+                            ocrProgressBar.style.width = `${pct}%`;
+                            ocrProgressPct.textContent = `${pct}%`;
+                            ocrProgressLabel.textContent = '서류 날짜·숫자 및 문구 판독 중 (100% 브라우저 로컬)...';
+                        } else if (m.status) {
+                            ocrProgressLabel.textContent = `OCR 준비 중 (${m.status})...`;
+                        }
+                    }
+                });
+
+                if (runId !== activeOcrRunId || !currentAnalysis) return;
+
+                const text = result.data.text || '';
+                const words = result.data.words || [];
+                rawOcrTextPre.textContent = text.trim() || '(인식된 텍스트 없음)';
+
+                // 1) 날짜 및 일수 자동 파싱
+                const parsed = extractDocumentDates(text);
+                if (parsed.visitStart) inputVisitStart.value = parsed.visitStart;
+                if (parsed.visitEnd) inputVisitEnd.value = parsed.visitEnd;
+                if (parsed.statedDays) inputStatedDays.value = parsed.statedDays;
+                if (parsed.issueDate) inputIssueDate.value = parsed.issueDate;
+
+                // 2) 날짜/숫자 토큰의 OCR 신뢰도 + 국소 노이즈 이상 점수 분석
+                currentAnalysis.suspiciousTokens = analyzeNumericTokens(words, ow, oh);
+                currentAnalysis.ocrDone = true;
+
+                renderSuspiciousTokens(currentAnalysis.suspiciousTokens);
+                evaluateDocumentLogic();
+
+                ocrProgressBar.style.width = '100%';
+                ocrProgressPct.textContent = '100%';
+                setTimeout(() => { if (runId === activeOcrRunId) ocrProgressWrap.classList.add('hidden'); }, 600);
+
+                ocrStatusPill.textContent = '로컬 OCR 판독 완료';
+                ocrStatusPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+            } catch (err) {
+                console.error('OCR 오류:', err);
+                if (runId !== activeOcrRunId) return;
+                ocrProgressWrap.classList.add('hidden');
+                ocrStatusPill.textContent = 'OCR 실패 (아래 수동 입력으로 검증 가능)';
+                ocrStatusPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+            }
+        }
+
+        // 진료확인서/진단서/처방전 텍스트에서 통원일·발행일·일수 추출
+        function extractDocumentDates(rawText) {
+            const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            const allDates = [];
+
+            // 다양한 한국 의료 서류 날짜 패턴 (2026년 12월 11일, 2026-12-08, 2026.12.08, 2026/12/08)
+            const dateRegexes = [
+                /(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일?/g,
+                /(20\d{2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})/g
+            ];
+
+            lines.forEach((line, idx) => {
+                dateRegexes.forEach(rx => {
+                    rx.lastIndex = 0;
+                    let m;
+                    while ((m = rx.exec(line)) !== null) {
+                        const y = parseInt(m[1], 10);
+                        const mo = parseInt(m[2], 10);
+                        const d = parseInt(m[3], 10);
+                        if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+                            const ymd = formatYMD(y, mo, d);
+                            const isIssueLine = /발\s*행|발\s*급|작\s*성|교\s*부/.test(line);
+                            const isStartLine = /부\s*터|입\s*원|통\s*원/.test(line);
+                            const isEndLine = /까\s*지|일\s*간/.test(line);
+                            allDates.push({ ymd, line, idx, isIssueLine, isStartLine, isEndLine });
+                        }
+                    }
+                });
+            });
+
+            let issueDate = null;
+            let visitStart = null;
+            let visitEnd = null;
+
+            // 1) 발행일 우선 탐색 ('발행일' 키워드가 있는 줄, 없으면 문서 하단(뒤쪽 줄) 날짜)
+            const issueHit = allDates.find(x => x.isIssueLine);
+            if (issueHit) {
+                issueDate = issueHit.ymd;
+            } else if (allDates.length >= 2) {
+                // 마지막 날짜가 발행일인 경우가 많음
+                const last = allDates[allDates.length - 1];
+                if (last.idx > lines.length * 0.55) issueDate = last.ymd;
+            }
+
+            // 2) 통원/입원 시작일 & 종료일
+            const visitCandidates = allDates.filter(x => !x.isIssueLine && x.ymd !== issueDate || x.isStartLine || x.isEndLine);
+            const startHit = visitCandidates.find(x => x.isStartLine && !x.isEndLine) || visitCandidates[0];
+            const endHit = visitCandidates.find(x => x.isEndLine) || (visitCandidates.length >= 2 ? visitCandidates[1] : startHit);
+
+            if (startHit) visitStart = startHit.ymd;
+            if (endHit) visitEnd = endHit.ymd;
+
+            // 만약 startHit과 endHit이 없고 날짜가 2개 이상이면
+            if (!visitStart && allDates.length >= 1) visitStart = allDates[0].ymd;
+            if (!visitEnd && allDates.length >= 2 && allDates[1].ymd !== issueDate) visitEnd = allDates[1].ymd;
+
+            // 3) 표기 일수 추출: "( 1 일간)", "총 1 일간", "2일간"
+            let statedDays = null;
+            const daysMatch = rawText.match(/(?:총|\()\s*(\d{1,3})\s*일\s*간/i) || rawText.match(/(\d{1,3})\s*일\s*간/i);
+            if (daysMatch) statedDays = parseInt(daysMatch[1], 10);
+
+            return { visitStart, visitEnd, issueDate, statedDays, allDates };
+        }
+
+        // 숫자/날짜 토큰의 OCR 신뢰도 & 주변 노이즈 편차 계산
+        function analyzeNumericTokens(words, ow, oh) {
+            if (!words || !words.length) return [];
+
+            // 전체 문서의 평균 라플라시안 노이즈 계산 (비교 기준)
+            let globalNoiseMean = 12;
+            if (noiseGrayArray && noiseGrayArray.length) {
+                let sum = 0;
+                const step = Math.max(1, Math.floor(noiseGrayArray.length / 20000));
+                let cnt = 0;
+                for (let i = 0; i < noiseGrayArray.length; i += step) { sum += noiseGrayArray[i]; cnt++; }
+                globalNoiseMean = cnt ? (sum / cnt) : 12;
+            }
+
+            const candidates = [];
+            const bw = baseOrigCanvas.width || ow;
+            const bh = baseOrigCanvas.height || oh;
+
+            words.forEach(w => {
+                const txt = (w.text || '').trim();
+                // 날짜·숫자 관련 토큰만 필터링 (1~4자리 숫자 또는 날짜 형식)
+                if (!/^\d{1,4}$/.test(txt) && !/^\d{4}[-./]\d{1,2}[-./]\d{1,2}$/.test(txt)) return;
+                if (!w.bbox) return;
+
+                const normX = ((w.bbox.x0 + w.bbox.x1) / 2) / ow;
+                const normY = ((w.bbox.y0 + w.bbox.y1) / 2) / oh;
+                const conf = Math.round(w.confidence || 0);
+
+                // 해당 토큰 바운딩 박스 주변의 라플라시안 노이즈 평균 측정
+                let localNoise = globalNoiseMean;
+                if (noiseGrayArray && bw && bh) {
+                    const x0 = Math.max(1, Math.floor((w.bbox.x0 / ow) * bw) - 6);
+                    const y0 = Math.max(1, Math.floor((w.bbox.y0 / oh) * bh) - 6);
+                    const x1 = Math.min(bw - 2, Math.ceil((w.bbox.x1 / ow) * bw) + 6);
+                    const y1 = Math.min(bh - 2, Math.ceil((w.bbox.y1 / oh) * bh) + 6);
+                    let s = 0, c = 0;
+                    for (let y = y0; y <= y1; y++) {
+                        for (let x = x0; x <= x1; x++) {
+                            s += noiseGrayArray[y * bw + x];
+                            c++;
+                        }
+                    }
+                    if (c > 0) localNoise = s / c;
+                }
+
+                const noiseRatio = globalNoiseMean > 0.1 ? (localNoise / globalNoiseMean) : 1;
+                const isLowConf = conf < 72;
+                const isNoiseAnomaly = noiseRatio > 2.4 || noiseRatio < 0.35;
+
+                // 의심도가 높거나 핵심 날짜(연도/월/일) 후보만 수집
+                const isLikelyDatePart = /^(20\d{2}|[0-3]?\d)$/.test(txt) || /^\d{4}[-./]\d{1,2}[-./]\d{1,2}$/.test(txt);
+                if (isLikelyDatePart && (isLowConf || isNoiseAnomaly || /^\d{4}/.test(txt))) {
+                    let level = 'NORMAL';
+                    let reason = '글자 선명도·배경 노이즈 양호';
+                    if (conf < 58) {
+                        level = 'SUSPECT';
+                        reason = `OCR 신뢰도 매우 낮음 (${conf}%) — 숫자 뭉개짐/덧씌움 의심`;
+                    } else if (isLowConf) {
+                        level = 'CAUTION';
+                        reason = `OCR 신뢰도 낮음 (${conf}%) — 돋보기로 획 선명도 확인 권장`;
+                    } else if (isNoiseAnomaly) {
+                        level = 'CAUTION';
+                        reason = `주변 종이 대비 노이즈 편차 (${noiseRatio.toFixed(1)}x) — 패치/지우개 흔적 확인`;
+                    }
+                    candidates.push({ text: txt, conf, normX, normY, noiseRatio, level, reason });
+                }
+            });
+
+            // 의심도 높은 순으로 정렬 (최대 9개)
+            const order = { SUSPECT: 0, CAUTION: 1, NORMAL: 2 };
+            candidates.sort((a, b) => (order[a.level] - order[b.level]) || (a.conf - b.conf));
+            return candidates.slice(0, 9);
+        }
+
+        function renderSuspiciousTokens(tokens) {
+            if (!tokens || tokens.length === 0) {
+                suspiciousTokensWrap.classList.add('hidden');
+                return;
+            }
+            suspiciousTokensWrap.classList.remove('hidden');
+            suspiciousTokensGrid.innerHTML = tokens.map((t, idx) => {
+                const styleMap = {
+                    SUSPECT: 'bg-rose-950/50 border-rose-500/60 hover:border-rose-400',
+                    CAUTION: 'bg-amber-950/40 border-amber-500/50 hover:border-amber-400',
+                    NORMAL: 'bg-slate-950/70 border-slate-800 hover:border-indigo-500'
+                };
+                const badgeMap = {
+                    SUSPECT: '<span class="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-extrabold">변조 의심</span>',
+                    CAUTION: '<span class="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-extrabold">정밀 확인</span>',
+                    NORMAL: '<span class="px-1.5 py-0.5 rounded bg-slate-700 text-slate-200 text-[10px] font-bold">정상 범위</span>'
+                };
+                return `
+                    <button type="button" data-token-idx="${idx}" class="token-jump-btn text-left p-3 rounded-xl border transition-all ${styleMap[t.level]}">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-mono text-sm font-black text-white">"${escapeHtml(t.text)}"</span>
+                            ${badgeMap[t.level]}
+                        </div>
+                        <div class="text-[11px] text-slate-300 mt-1">${escapeHtml(t.reason)}</div>
+                        <div class="text-[10px] text-indigo-300 mt-1.5 font-semibold">🔍 클릭하여 3.5배 돋보기로 바로 확대 →</div>
+                    </button>
+                `;
+            }).join('');
+
+            suspiciousTokensGrid.querySelectorAll('.token-jump-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const t = tokens[parseInt(btn.dataset.tokenIdx, 10)];
+                    if (t) jumpLoupeTo(t.normX, t.normY, `숫자 "${t.text}"`);
+                });
+            });
+        }
+
+        // 핵심 논리 모순 검증 실행 (OCR 직후 & 교사 수동 수정 시 실시간 호출)
+        function evaluateDocumentLogic() {
+            if (!currentAnalysis) return;
+            const issues = [];
+
+            const startStr = inputVisitStart.value;
+            const endStr = inputVisitEnd.value;
+            const issueStr = inputIssueDate.value;
+            const statedDays = inputStatedDays.value ? parseInt(inputStatedDays.value, 10) : null;
+
+            const startDt = parseYMD(startStr);
+            const endDt = parseYMD(endStr);
+            const issueDt = parseYMD(issueStr);
+            const today = new Date();
+            today.setHours(23, 59, 59, 999);
+
+            // 규칙 1: 발행일보다 미래의 통원/진료 기록 (가장 결정적인 위조 패턴!)
+            if (issueDt && startDt && startDt > issueDt) {
+                const diff = Math.round((startDt - issueDt) / 86400000);
+                issues.push({
+                    level: 'CRITICAL',
+                    title: '발행일 역전 모순 (미래 진료 기록)',
+                    detail: `서류 발행일은 ${issueStr}인데, 통원 시작일이 ${startStr}(발행일보다 ${diff}일 뒤)로 기재되어 있습니다. 발행일 이후의 진료 확인서를 미리 발급받는 것은 불가능합니다.`
+                });
+            }
+            if (issueDt && endDt && endDt > issueDt) {
+                const diff = Math.round((endDt - issueDt) / 86400000);
+                issues.push({
+                    level: 'CRITICAL',
+                    title: '발행일 역전 모순 (통원 종료일 초과)',
+                    detail: `서류 발행일은 ${issueStr}인데, 통원 종료일이 ${endStr}(발행일보다 ${diff}일 뒤)로 기재되어 있습니다.`
+                });
+            }
+
+            // 규칙 2: 통원 시작일 > 종료일 역전 (예: 12월 17일 부터 ~ 12월 11일 까지)
+            if (startDt && endDt && startDt > endDt) {
+                issues.push({
+                    level: 'CRITICAL',
+                    title: '진료 기간 시작·종료일 역전 모순',
+                    detail: `통원 시작일(${startStr})이 종료일(${endStr})보다 늦은 날짜입니다. 숫자 일부(예: 11 ↔ 17)만 조작했을 가능성이 매우 높습니다.`
+                });
+            }
+
+            // 규칙 3: 시작일~종료일 실제 일수와 표기 일수('총 N일간') 불일치
+            if (startDt && endDt && statedDays && startDt <= endDt) {
+                const calcDays = Math.round((endDt - startDt) / 86400000) + 1;
+                if (calcDays !== statedDays) {
+                    issues.push({
+                        level: 'CRITICAL',
+                        title: '진료 기간·총 일수 계산 불일치',
+                        detail: `${startStr} ~ ${endStr} 기간은 실제 ${calcDays}일간이지만, 서류에는 "${statedDays}일간"으로 표기되어 있습니다. 날짜 숫자만 일부 수정했을 가능성이 높습니다.`
+                    });
+                }
+            }
+
+            // 규칙 4: 오늘 날짜보다 미래인 발행일
+            if (issueDt && issueDt > today) {
+                issues.push({
+                    level: 'WARNING',
+                    title: '미래 날짜 발행일 감지',
+                    detail: `서류 발행일(${issueStr})이 현재 날짜보다 미래입니다. 연도·월·일 오기 또는 변조 여부를 확인하세요.`
+                });
+            }
+
+            // 규칙 5: EXIF 촬영일시 vs 문서 발행일 역전
+            if (issueDt && currentAnalysis.cameraInfo && currentAnalysis.cameraInfo.dateOriginal) {
+                const exifDt = new Date(currentAnalysis.cameraInfo.dateOriginal);
+                if (!isNaN(exifDt.getTime())) {
+                    const exifDayOnly = new Date(exifDt.getFullYear(), exifDt.getMonth(), exifDt.getDate());
+                    if (exifDayOnly < issueDt) {
+                        issues.push({
+                            level: 'WARNING',
+                            title: '사진 촬영일시와 발행일 모순',
+                            detail: `카메라 EXIF 촬영일(${exifDayOnly.toLocaleDateString('ko-KR')})이 서류 발행일(${issueStr})보다 이전입니다.`
+                        });
+                    }
+                }
+            }
+
+            // 규칙 6: OCR에서 매우 낮은 신뢰도(숫자 뭉개짐) 토큰 탐지
+            const suspectTokens = (currentAnalysis.suspiciousTokens || []).filter(t => t.level === 'SUSPECT');
+            if (suspectTokens.length > 0) {
+                issues.push({
+                    level: 'WARNING',
+                    title: `날짜·숫자 영역 뭉개짐/덧씌움 의심 (${suspectTokens.length}건)`,
+                    detail: `숫자 [${suspectTokens.map(t => `"${t.text}"(${t.conf}%)`).join(', ')}] 영역의 인식 신뢰도가 유독 낮습니다. 아래 카드를 클릭해 3.5배 돋보기로 글꼴 변조 여부를 확인하세요.`
+                });
+            }
+
+            currentAnalysis.logicIssues = issues;
+            currentAnalysis.parsedDates = { startStr, endStr, issueStr, statedDays };
+
+            // UI 렌더링
+            if (issues.length === 0) {
+                const hasAnyDate = Boolean(startStr || endStr || issueStr);
+                logicAlertsContainer.innerHTML = hasAnyDate
+                    ? `<div class="p-3.5 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-xs text-emerald-200 flex items-center gap-2.5">
+                           <span class="text-lg">✅</span>
+                           <div><strong>날짜 논리 교차 검증 통과:</strong> 입력/추출된 통원일(${startStr || '-'} ~ ${endStr || '-'})과 발행일(${issueStr || '-'}) 사이에 시간선·기간 계산 모순이 없습니다.</div>
+                       </div>`
+                    : `<div class="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-400">
+                           자동 추출된 날짜가 없습니다. 사진이 기울어졌거나 흐린 경우, 아래 입력란에 <strong>통원일·발행일</strong>을 직접 입력하면 즉시 논리 모순을 검증합니다.
+                       </div>`;
+            } else {
+                logicAlertsContainer.innerHTML = issues.map(item => {
+                    const isCrit = item.level === 'CRITICAL';
+                    return `
+                        <div class="p-3.5 rounded-xl border ${isCrit ? 'bg-rose-950/60 border-rose-500/70 text-rose-100' : 'bg-amber-950/50 border-amber-500/60 text-amber-100'} flex items-start gap-3">
+                            <span class="text-xl leading-none mt-0.5">${isCrit ? '🚨' : '⚠️'}</span>
+                            <div class="text-xs leading-relaxed">
+                                <div class="font-extrabold text-sm ${isCrit ? 'text-rose-300' : 'text-amber-300'}">${escapeHtml(item.title)}</div>
+                                <div class="mt-0.5 opacity-95">${escapeHtml(item.detail)}</div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            renderVerdictAndChecklist(currentAnalysis);
+        }
+
+        // =====================================================================
+        // 6. 원시 바이너리 스캐너 (기존 v5.0 유지)
+        // =====================================================================
+        function scanRawBinaryWithOffsets(bytes, fileType) {
+            const maxScan = Math.min(bytes.length, 12 * 1024 * 1024);
+            const slice = bytes.subarray(0, maxScan);
+            const decoder = new TextDecoder('utf-8', { fatal: false });
+            let latin1 = '';
+            const chunkSize = 65536;
+            for (let i = 0; i < slice.length; i += chunkSize) {
+                latin1 += String.fromCharCode.apply(null, slice.subarray(i, Math.min(slice.length, i + chunkSize)));
+            }
+            const lowerLatin = latin1.toLowerCase();
+
+            const c2paKeywords = ['c2pa.actions', 'c2pa.created', 'c2pa.edited', 'c2pa', 'jumb', 'jumd'];
+            const iptcAiKeywords = ['trainedalgorithmicmedia', 'compositewithtrainedalgorithmicmedia', 'digitalsourcetype'];
+            const explicitAiKeywords = ['made with google ai', 'google llc', 'gemini', 'imagen', 'synthid', 'adobe firefly', 'midjourney', 'dall-e', 'openai', 'ai로 생성'];
+            const editKeywords = ['photoshop', 'adobe photoshop', 'gimp', 'snapseed', 'lightroom', 'canva', 'picsart'];
+
+            function findHits(keywords, category) {
+                const hits = [];
+                keywords.forEach(kw => {
+                    let pos = lowerLatin.indexOf(kw);
+                    if (pos !== -1) {
+                        const start = Math.max(0, pos - 24);
+                        const end = Math.min(slice.length, pos + kw.length + 56);
+                        const rawSnippet = decoder.decode(slice.subarray(start, end))
+                            .replace(/[^\x20-\x7E가-힣ㄱ-ㅎㅏ-ㅣ]/g, ' ')
+                            .replace(/\s+/g, ' ')
+                            .trim();
+                        hits.push({
+                            category,
+                            keyword: kw,
+                            offsetHex: '0x' + pos.toString(16).toUpperCase().padStart(8, '0'),
+                            snippet: rawSnippet
+                        });
+                    }
+                });
+                return hits;
+            }
+
+            const c2paHits = findHits(c2paKeywords, 'C2PA');
+            const iptcAiHits = findHits(iptcAiKeywords, 'IPTC');
+            const explicitAiHits = findHits(explicitAiKeywords, 'AI_TEXT');
+            const editHits = findHits(editKeywords, 'EDIT_TOOL');
+
+            const pngChunks = [];
+            if (fileType === 'image/png' || (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47)) {
+                let offset = 8;
+                const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                while (offset + 8 < bytes.length) {
+                    const length = view.getUint32(offset, false);
+                    const type = String.fromCharCode(bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7]);
+                    if (type === 'tEXt' || type === 'iTXt') {
+                        const dataStart = offset + 8;
+                        const dataEnd = Math.min(bytes.length, dataStart + length);
+                        const content = decoder.decode(bytes.subarray(dataStart, dataEnd)).replace(/\0/g, ' : ').trim();
+                        if (content) {
+                            pngChunks.push({
+                                type,
+                                offsetHex: '0x' + offset.toString(16).toUpperCase().padStart(8, '0'),
+                                content: content.slice(0, 260)
+                            });
+                        }
+                    }
+                    offset += 12 + length;
+                    if (type === 'IEND' || length > bytes.length) break;
+                }
+            }
+
+            return { c2paHits, iptcAiHits, explicitAiHits, editHits, pngChunks, lowerLatin };
+        }
+
+        // =====================================================================
+        // 7. 4단계 오탐 방지 종합 판정 엔진 (AI + 논리 모순 통합)
+        // =====================================================================
+        function evaluateForensics(data) {
+            const { width, height, binaryScan, exifData } = data;
+
+            const hasC2PA = binaryScan.c2paHits.length > 0;
+            const hasIptcAi = binaryScan.iptcAiHits.some(h => h.keyword.includes('trainedalgorithmic'));
+            const hasExplicitAi = binaryScan.explicitAiHits.length > 0;
+            const aiPngChunks = binaryScan.pngChunks.filter(c => /prompt|parameters|workflow|gemini|imagen|google|ai|firefly/i.test(c.content));
+            const hasAiPngChunk = aiPngChunks.length > 0;
+
+            const softwareTag = exifData && (exifData.Software || exifData.CreatorTool) ? String(exifData.Software || exifData.CreatorTool) : '';
+            const hasEditSoftware = binaryScan.editHits.length > 0 || /photoshop|gimp|snapseed|lightroom|canva|picsart|adobe/i.test(softwareTag);
+
+            const make = exifData?.Make || null;
+            const model = exifData?.Model || null;
+            const dateOriginal = exifData?.DateTimeOriginal || exifData?.CreateDate || null;
+            const hasCameraEXIF = Boolean(make || model || dateOriginal);
+
+            const knownAiDims = [[1024, 1024], [2048, 2048], [1408, 768], [768, 1408], [1536, 1024], [1024, 1536], [1792, 1024], [1024, 1792]];
+            const isExactAiDim = knownAiDims.some(([w, h]) => width === w && height === h);
+
+            return {
+                ...data,
+                hasC2PA,
+                hasIptcAi,
+                hasExplicitAi,
+                hasAiPngChunk,
+                aiPngChunks,
+                softwareTag,
+                hasEditSoftware,
+                cameraInfo: { make, model, dateOriginal },
+                hasCameraEXIF,
+                isExactAiDim
+            };
+        }
+
+        function computeVerdictTier(a) {
+            const hasLogicCritical = (a.logicIssues || []).some(i => i.level === 'CRITICAL');
+            const hasLogicWarning = (a.logicIssues || []).some(i => i.level === 'WARNING');
+            const hasAiCritical = a.hasC2PA || a.hasIptcAi || a.hasExplicitAi || a.hasAiPngChunk || a.manualWatermarkConfirmed;
+
+            if (hasLogicCritical || hasAiCritical || a.manualTamperConfirmed) {
+                return { tier: 'CRITICAL', hasLogicCritical, hasAiCritical };
+            }
+            if (hasLogicWarning || a.hasEditSoftware || (a.isExactAiDim && !a.hasCameraEXIF)) {
+                return { tier: 'WARNING', hasLogicWarning };
+            }
+            if (!a.hasCameraEXIF) return { tier: 'INFO' };
+            return { tier: 'PASS' };
+        }
+
+        function renderVerdictAndChecklist(a) {
+            const v = computeVerdictTier(a);
+
+            if (v.tier === 'CRITICAL') {
+                verdictBanner.className = 'rounded-2xl border p-5 sm:p-6 shadow-xl bg-rose-950/60 border-rose-500/60 text-rose-100';
+                verdictIcon.textContent = '🔴';
+                verdictLevelTag.textContent = 'CRITICAL · 확정';
+                verdictLevelTag.className = 'text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-rose-500 text-white';
+
+                if (v.hasLogicCritical && v.hasAiCritical) {
+                    verdictTitle.textContent = '서류 논리 모순 + AI 변조 흔적 동시 확정';
+                    caughtBadgeSub.textContent = '날짜 모순 + AI 흔적 포착';
+                } else if (v.hasLogicCritical || a.manualTamperConfirmed) {
+                    verdictTitle.textContent = '서류 날짜·내용 조작(논리 모순) 확정';
+                    caughtBadgeSub.textContent = '서류 날짜·숫자 조작 포착';
+                } else {
+                    verdictTitle.textContent = 'AI 생성/편집 흔적 확정';
+                    caughtBadgeSub.textContent = 'AI 생성/변조 흔적 포착';
+                }
+
+                const reasons = [];
+                if (v.hasLogicCritical) reasons.push('발행일 역전 또는 진료 기간 계산 등 결정적인 날짜 논리 모순이 탐지되었습니다.');
+                if (a.manualTamperConfirmed) reasons.push('교사가 통원 날짜·숫자 영역의 변조 흔적을 육안으로 확정했습니다.');
+                if (v.hasAiCritical) reasons.push('파일 내부 바이너리에서 C2PA/IPTC AI 선언문 또는 워터마크가 포착되었습니다.');
+                verdictDesc.textContent = reasons.join(' ');
+                verdictActionText.textContent = '해당 서류는 출결 증빙으로 수리하지 마시고, 학생에게 종이 원본 제출 및 국민건강보험공단 앱(The건강보험) 진료내역 실시간 화면 대조 또는 병원 유선 확인을 요청하세요.';
+                caughtBadge.classList.remove('hidden');
+            } else if (v.tier === 'WARNING') {
+                verdictBanner.className = 'rounded-2xl border p-5 sm:p-6 shadow-xl bg-amber-950/50 border-amber-500/50 text-amber-100';
+                verdictIcon.textContent = '🟠';
+                verdictLevelTag.textContent = 'WARNING · 주의';
+                verdictLevelTag.className = 'text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950';
+                verdictTitle.textContent = v.hasLogicWarning ? '숫자 뭉개짐 또는 편집 흔적 주의' : '편집 소프트웨어 흔적 감지';
+                verdictDesc.textContent = v.hasLogicWarning
+                    ? '날짜·숫자 영역의 인식 신뢰도 급락(글자 뭉개짐), 미래 날짜, 또는 편집 프로그램 재저장 흔적이 감지되었습니다.'
+                    : '이미지 편집 프로그램(Photoshop, Snapseed 등)으로 재저장된 흔적 또는 AI 표준 해상도 패턴이 감지되었습니다.';
+                verdictActionText.textContent = '상단 의심 숫자 카드를 클릭해 3.5배 정밀 돋보기로 날짜·직인 영역을 대조하고, 진료비 영수증·약 봉투 등 교차 증빙 또는 종이 원본을 확인하세요.';
+                caughtBadge.classList.add('hidden');
+            } else if (v.tier === 'INFO') {
+                verdictBanner.className = 'rounded-2xl border p-5 sm:p-6 shadow-xl bg-sky-950/50 border-sky-500/50 text-sky-100';
+                verdictIcon.textContent = '🔵';
+                verdictLevelTag.textContent = 'INFO · 확인 권장';
+                verdictLevelTag.className = 'text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-500 text-slate-950';
+                verdictTitle.textContent = '메타데이터 없음 — 육안·원본 확인 권장';
+                verdictDesc.textContent = 'AI·논리 모순 흔적은 아직 발견되지 않았으나 카메라 촬영 정보(EXIF)가 비어 있습니다. 카카오톡 전송 원본에서도 흔하므로, 날짜 입력란과 돋보기로 가볍게 확인하세요.';
+                verdictActionText.textContent = '단순 메신저 전송 원본일 가능성이 높습니다. 상단 날짜 검증란에 통원일·발행일이 맞는지 확인하고 종이 원본을 수령하세요.';
+                caughtBadge.classList.add('hidden');
+            } else {
+                verdictBanner.className = 'rounded-2xl border p-5 sm:p-6 shadow-xl bg-emerald-950/40 border-emerald-500/50 text-emerald-100';
+                verdictIcon.textContent = '🟢';
+                verdictLevelTag.textContent = 'PASS · 특이사항 없음';
+                verdictLevelTag.className = 'text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950';
+                verdictTitle.textContent = '메타데이터·논리상 특이사항 없음';
+                verdictDesc.textContent = '스마트폰 촬영 정보(EXIF)가 온전하며, 날짜 논리 모순 및 C2PA·AI·편집 소프트웨어 흔적이 탐지되지 않았습니다.';
+                verdictActionText.textContent = '기술적 특이사항은 없으나, 최종 출결 처리는 학교 규정에 따라 종이 원본 제출을 원칙으로 하세요.';
+                caughtBadge.classList.add('hidden');
+            }
+
+            const logicCritList = (a.logicIssues || []).filter(i => i.level === 'CRITICAL');
+            const logicWarnList = (a.logicIssues || []).filter(i => i.level === 'WARNING');
+
+            const rows = [
+                {
+                    name: '0. 서류 날짜·기간 논리 검증',
+                    status: (logicCritList.length > 0 || a.manualTamperConfirmed) ? 'CRITICAL' : (logicWarnList.length > 0 ? 'WARNING' : (a.ocrDone ? 'PASS' : 'CHECK')),
+                    detail: (logicCritList.length > 0 || a.manualTamperConfirmed)
+                        ? `${logicCritList.map(i => `[${escapeHtml(i.title)}] ${escapeHtml(i.detail)}`).join(' / ')} ${a.manualTamperConfirmed ? '(교사 육안 숫자 변조 확정)' : ''}`
+                        : (logicWarnList.length > 0
+                            ? logicWarnList.map(i => `[${escapeHtml(i.title)}] ${escapeHtml(i.detail)}`).join(' / ')
+                            : (a.ocrDone ? '추출/입력된 통원일·발행일 간 시간선 및 일수 모순이 발견되지 않았습니다.' : '로컬 OCR 판독 중이거나 수동 날짜 입력 대기 중입니다.'))
+                },
+                {
+                    name: '1. C2PA / JUMBF 전자서명',
+                    status: a.hasC2PA ? 'CRITICAL' : 'PASS',
+                    detail: a.hasC2PA
+                        ? `바이너리에서 C2PA 마커 탐지: ${a.binaryScan.c2paHits.map(h => `[${h.keyword}]`).join(', ')}`
+                        : 'C2PA/JUMBF 디지털 출처 증명서가 존재하지 않습니다.'
+                },
+                {
+                    name: '2. IPTC / XMP AI 선언문',
+                    status: (a.hasIptcAi || a.hasExplicitAi) ? 'CRITICAL' : 'PASS',
+                    detail: (a.hasIptcAi || a.hasExplicitAi)
+                        ? `명시적 AI 키워드 탐지: ${[...a.binaryScan.iptcAiHits, ...a.binaryScan.explicitAiHits].map(h => `"${escapeHtml(h.keyword)}"`).join(', ')}`
+                        : 'trainedAlgorithmicMedia, Gemini, Google AI, OpenAI 등 명시적 AI 문구가 없습니다.'
+                },
+                {
+                    name: '3. 모서리 AI 워터마크 (육안)',
+                    status: a.manualWatermarkConfirmed ? 'CRITICAL' : 'CHECK',
+                    detail: a.manualWatermarkConfirmed
+                        ? '교사가 하단 4배 확대 검사기에서 모서리 AI 워터마크를 육안으로 확정했습니다.'
+                        : '하단 [모서리 4배 확대 검사기]에서 우측 하단 별표 로고 유무를 확인하세요.'
+                },
+                {
+                    name: '4. PNG AI 생성 청크',
+                    status: a.hasAiPngChunk ? 'CRITICAL' : 'PASS',
+                    detail: a.hasAiPngChunk
+                        ? `PNG 텍스트 청크에서 AI 생성 정보 ${a.aiPngChunks.length}건 탐지됨.`
+                        : (a.fileType === 'image/png' ? 'PNG 청크에서 AI 파라미터가 발견되지 않았습니다.' : 'PNG 형식이 아니므로 해당 사항 없음.')
+                },
+                {
+                    name: '5. 편집 소프트웨어 흔적',
+                    status: a.hasEditSoftware ? 'WARNING' : 'PASS',
+                    detail: a.hasEditSoftware
+                        ? `편집 도구 태그/문자열 발견: ${escapeHtml(a.softwareTag || a.binaryScan.editHits.map(h => h.keyword).join(', '))}`
+                        : 'Photoshop, GIMP, Snapseed 등 주요 편집 프로그램 흔적이 없습니다.'
+                },
+                {
+                    name: '6. 카메라 촬영 정보 (EXIF)',
+                    status: a.hasCameraEXIF ? 'PASS' : 'INFO',
+                    detail: a.hasCameraEXIF
+                        ? `촬영 기기: ${escapeHtml(a.cameraInfo.make || '')} ${escapeHtml(a.cameraInfo.model || '')} / 촬영일시: ${a.cameraInfo.dateOriginal ? new Date(a.cameraInfo.dateOriginal).toLocaleString('ko-KR') : '기록 없음'}`
+                        : 'EXIF가 비어 있습니다. 카카오톡·메신저 전송 시 자동 삭제되는 정상 현상이므로 변조로 단정하지 않습니다.'
+                }
+            ];
+
+            checklistBody.innerHTML = rows.map(r => {
+                const badges = {
+                    CRITICAL: '<span class="inline-block px-2.5 py-1 rounded-md text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">확정 탐지</span>',
+                    WARNING: '<span class="inline-block px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">정밀 주의</span>',
+                    INFO: '<span class="inline-block px-2.5 py-1 rounded-md text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40">정보 없음</span>',
+                    CHECK: '<span class="inline-block px-2.5 py-1 rounded-md text-[11px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">확인 중</span>',
+                    PASS: '<span class="inline-block px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">이상없음</span>'
+                };
+                return `
+                    <tr class="hover:bg-slate-800/30 transition-colors">
+                        <td class="py-3 px-4 font-semibold text-slate-200 print-dark-text align-top">${r.name}</td>
+                        <td class="py-3 px-4 text-center align-top whitespace-nowrap">${badges[r.status]}</td>
+                        <td class="py-3 px-4 text-slate-300 print-muted-text leading-relaxed align-top">${r.detail}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // =====================================================================
+        // 8. C2PA 카드 & 스모킹 건 하이라이터
+        // =====================================================================
+        function renderC2PACard(a) {
+            if (!a.hasC2PA && !a.hasIptcAi && !a.hasExplicitAi) {
+                c2paCardSection.classList.add('hidden');
+                return;
+            }
+            c2paCardSection.classList.remove('hidden');
+            const low = a.binaryScan.lowerLatin;
+
+            let authority = '미확인 (공식 검증기 확인 필요)';
+            if (low.includes('google')) authority = 'Google LLC (구글)';
+            else if (low.includes('adobe')) authority = 'Adobe Inc. (어도비)';
+            else if (low.includes('openai')) authority = 'OpenAI';
+
+            let tool = '생성형 AI / 디지털 편집 도구';
+            if (low.includes('gemini')) tool = 'Google Gemini (제미나이)';
+            else if (low.includes('imagen')) tool = 'Google Imagen (이마젠)';
+            else if (low.includes('firefly')) tool = 'Adobe Firefly (파이어플라이)';
+            else if (low.includes('photoshop')) tool = 'Adobe Photoshop';
+            else if (low.includes('dall-e')) tool = 'OpenAI DALL-E';
+            else if (low.includes('midjourney')) tool = 'Midjourney';
+
+            let action = '디지털 콘텐츠 생성/편집 기록';
+            if (low.includes('c2pa.created') || low.includes('trainedalgorithmicmedia')) action = '생성형 AI로 이미지 생성 또는 합성';
+            else if (low.includes('c2pa.edited')) action = '기존 이미지에 AI/디지털 편집 적용';
+
+            c2paAuthority.textContent = authority;
+            c2paTool.textContent = tool;
+            c2paAction.textContent = action;
+            c2paAiStatus.textContent = 'AI 생성·편집 흔적 확인됨';
+        }
+
+        function renderSmokingGunViewer(a) {
+            const allHits = [
+                ...a.binaryScan.c2paHits,
+                ...a.binaryScan.iptcAiHits,
+                ...a.binaryScan.explicitAiHits,
+                ...a.binaryScan.editHits
+            ];
+
+            if (allHits.length === 0 && a.binaryScan.pngChunks.length === 0) {
+                smokingGunViewer.innerHTML = '<div class="text-slate-500">// 원시 바이너리 스캔 완료: C2PA, IPTC AI 선언문, 편집 도구 키워드가 탐지되지 않았습니다.</div>';
+            } else {
+                const lines = allHits.map(h => {
+                    const safeSnippet = escapeHtml(h.snippet);
+                    const regex = new RegExp(`(${h.keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+                    const highlighted = safeSnippet.replace(regex, '<mark class="bg-rose-600 text-white font-bold px-1 rounded">$1</mark>');
+                    return `<div><span class="text-indigo-400">[Offset ${h.offsetHex}]</span> <span class="text-amber-300">[${h.category}]</span> ${highlighted}</div>`;
+                });
+                a.binaryScan.pngChunks.forEach(c => {
+                    lines.push(`<div><span class="text-indigo-400">[Offset ${c.offsetHex}]</span> <span class="text-emerald-400">[PNG:${c.type}]</span> ${escapeHtml(c.content)}</div>`);
+                });
+                smokingGunViewer.innerHTML = lines.join('');
+            }
+
+            rawExifPre.textContent = a.exifData
+                ? JSON.stringify(a.exifData, null, 2)
+                : '추출된 EXIF / XMP / IPTC 메타데이터가 없습니다.';
+        }
+
+        // =====================================================================
+        // 9. 4-Mode 시각적 포렌식 워크벤치
+        // =====================================================================
+        function prepareVisualWorkbench(img) {
+            const maxDim = 1100;
+            let w = img.width, h = img.height;
+            if (w > maxDim || h > maxDim) {
+                if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+                else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            }
+
+            baseOrigCanvas.width = w; baseOrigCanvas.height = h;
+            baseElaCanvas.width = w; baseElaCanvas.height = h;
+            baseNoiseCanvas.width = w; baseNoiseCanvas.height = h;
+
+            const oCtx = baseOrigCanvas.getContext('2d', { willReadFrequently: true });
+            oCtx.drawImage(img, 0, 0, w, h);
+            origImageData = oCtx.getImageData(0, 0, w, h);
+
+            computeLaplacianNoise(origImageData, w, h);
+
+            const recompUrl = baseOrigCanvas.toDataURL('image/jpeg', 0.90);
+            const recompImg = new Image();
+            recompImg.onload = () => {
+                const tmp = document.createElement('canvas');
+                tmp.width = w; tmp.height = h;
+                const tCtx = tmp.getContext('2d', { willReadFrequently: true });
+                tCtx.drawImage(recompImg, 0, 0, w, h);
+                recompImageData = tCtx.getImageData(0, 0, w, h);
+
+                computeELACanvas(parseInt(elaScaleSlider.value, 10));
+
+                splitCanvas.width = w; splitCanvas.height = h;
+                loupeBaseCanvas.width = w; loupeBaseCanvas.height = h;
+                loupeBaseCanvas.getContext('2d').drawImage(baseOrigCanvas, 0, 0);
+
+                noiseFullCanvas.width = w; noiseFullCanvas.height = h;
+                noiseFullCanvas.getContext('2d').drawImage(baseNoiseCanvas, 0, 0);
+
+                heatmapFullCanvas.width = w; heatmapFullCanvas.height = h;
+
+                loupeCoord = { x: Math.floor(w / 2), y: Math.floor(h / 2) };
+                renderSplitCanvas();
+                renderHeatmapCanvas();
+                updateLoupe(loupeCoord.x, loupeCoord.y);
+            };
+            recompImg.src = recompUrl;
+        }
+
+        function computeELACanvas(scale) {
+            if (!origImageData || !recompImageData) return;
+            const w = baseOrigCanvas.width, h = baseOrigCanvas.height;
+            const ctx = baseElaCanvas.getContext('2d');
+            const out = ctx.createImageData(w, h);
+            const o = origImageData.data, r = recompImageData.data, d = out.data;
+
+            for (let i = 0; i < o.length; i += 4) {
+                d[i] = Math.min(255, Math.abs(o[i] - r[i]) * scale);
+                d[i + 1] = Math.min(255, Math.abs(o[i + 1] - r[i + 1]) * scale);
+                d[i + 2] = Math.min(255, Math.abs(o[i + 2] - r[i + 2]) * scale);
+                d[i + 3] = 255;
+            }
+            ctx.putImageData(out, 0, 0);
+        }
+
+        function computeLaplacianNoise(imgData, w, h) {
+            const d = imgData.data;
+            const gray = new Float32Array(w * h);
+            for (let i = 0; i < w * h; i++) {
+                gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+            }
+            noiseGrayArray = new Uint8Array(w * h);
+            const ctx = baseNoiseCanvas.getContext('2d');
+            const out = ctx.createImageData(w, h);
+            const od = out.data;
+
+            for (let y = 1; y < h - 1; y++) {
+                for (let x = 1; x < w - 1; x++) {
+                    const idx = y * w + x;
+                    const lap = Math.abs(4 * gray[idx] - gray[idx - 1] - gray[idx + 1] - gray[idx - w] - gray[idx + w]);
+                    const val = Math.min(255, lap * 6);
+                    noiseGrayArray[idx] = val;
+                    const p = idx * 4;
+                    od[p] = val; od[p + 1] = val; od[p + 2] = val; od[p + 3] = 255;
+                }
+            }
+            ctx.putImageData(out, 0, 0);
+        }
+
+        function renderSplitCanvas() {
+            if (!baseOrigCanvas.width || !baseElaCanvas.width) return;
+            const w = splitCanvas.width, h = splitCanvas.height;
+            const ctx = splitCanvas.getContext('2d');
+            const splitX = Math.floor(w * splitRatio);
+
+            ctx.clearRect(0, 0, w, h);
+            ctx.drawImage(baseElaCanvas, 0, 0);
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, 0, splitX, h);
+            ctx.clip();
+            ctx.drawImage(baseOrigCanvas, 0, 0);
+            ctx.restore();
+        }
+
+        function renderHeatmapCanvas() {
+            if (!origImageData || !recompImageData) return;
+            const w = baseOrigCanvas.width, h = baseOrigCanvas.height;
+            const ctx = heatmapFullCanvas.getContext('2d');
+            ctx.drawImage(baseOrigCanvas, 0, 0);
+
+            const opacity = parseInt(heatmapOpacitySlider.value, 10) / 100;
+            const scale = parseInt(elaScaleSlider.value, 10);
+            const heat = ctx.createImageData(w, h);
+            const o = origImageData.data, r = recompImageData.data, d = heat.data;
+
+            for (let i = 0; i < o.length; i += 4) {
+                const diff = ((Math.abs(o[i] - r[i]) + Math.abs(o[i + 1] - r[i + 1]) + Math.abs(o[i + 2] - r[i + 2])) / 3) * scale;
+                const v = Math.min(255, diff);
+                d[i] = v > 120 ? 255 : v * 2;
+                d[i + 1] = v > 180 ? 255 - (v - 180) * 3 : (v > 60 ? (v - 60) * 2 : 0);
+                d[i + 2] = v < 80 ? 180 - v : 0;
+                d[i + 3] = Math.floor(255 * opacity);
+            }
+            const tmp = document.createElement('canvas');
+            tmp.width = w; tmp.height = h;
+            tmp.getContext('2d').putImageData(heat, 0, 0);
+            ctx.drawImage(tmp, 0, 0);
+        }
+
+        function updateLoupe(cx, cy) {
+            if (!baseOrigCanvas.width) return;
+            const zoom = 3.5;
+            drawLoupeBox(baseOrigCanvas, loupeOrigCanvas, cx, cy, zoom);
+            drawLoupeBox(baseElaCanvas, loupeElaCanvas, cx, cy, zoom);
+            drawLoupeBox(baseNoiseCanvas, loupeNoiseCanvas, cx, cy, zoom);
+
+            const bCtx = loupeBaseCanvas.getContext('2d');
+            bCtx.drawImage(baseOrigCanvas, 0, 0);
+            bCtx.strokeStyle = isLoupeLocked ? '#f43f5e' : '#6366f1';
+            bCtx.lineWidth = Math.max(2, baseOrigCanvas.width / 350);
+            bCtx.beginPath();
+            bCtx.arc(cx, cy, Math.max(18, baseOrigCanvas.width / 30), 0, Math.PI * 2);
+            bCtx.stroke();
+        }
+
+        function drawLoupeBox(src, dst, cx, cy, zoom) {
+            const ctx = dst.getContext('2d');
+            const dw = dst.width, dh = dst.height;
+            const sw = dw / zoom, sh = dh / zoom;
+            const sx = Math.max(0, Math.min(src.width - sw, cx - sw / 2));
+            const sy = Math.max(0, Math.min(src.height - sh, cy - sh / 2));
+
+            ctx.clearRect(0, 0, dw, dh);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(src, sx, sy, sw, sh, 0, 0, dw, dh);
+
+            ctx.strokeStyle = 'rgba(99, 102, 241, 0.75)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(dw / 2, 0); ctx.lineTo(dw / 2, dh);
+            ctx.moveTo(0, dh / 2); ctx.lineTo(dw, dh / 2);
+            ctx.stroke();
+        }
+
+        // =====================================================================
+        // 10. 모서리 4배 확대 & Sobel 윤곽선 강조
+        // =====================================================================
+        function renderCornerInspectors(img) {
+            const cropSize = Math.max(60, Math.min(180, Math.floor(Math.min(img.width, img.height) * 0.15)));
+            if (showTopCorners) {
+                corner1Label.textContent = '우측 상단 모서리 (4배 확대)';
+                corner2Label.textContent = '좌측 상단 모서리 (4배 확대)';
+                renderCornerPair(img, img.width - cropSize, 0, cropSize, corner1Orig, corner1Sobel);
+                renderCornerPair(img, 0, 0, cropSize, corner2Orig, corner2Sobel);
+            } else {
+                corner1Label.textContent = '우측 하단 모서리 (Gemini 별표 로고 주요 위치)';
+                corner2Label.textContent = '좌측 하단 모서리 (기타 AI/앱 워터마크 위치)';
+                renderCornerPair(img, img.width - cropSize, img.height - cropSize, cropSize, corner1Orig, corner1Sobel);
+                renderCornerPair(img, 0, img.height - cropSize, cropSize, corner2Orig, corner2Sobel);
+            }
+        }
+
+        function renderCornerPair(img, sx, sy, size, origCanvas, sobelCanvas) {
+            const target = size * 4;
+            origCanvas.width = target; origCanvas.height = target;
+            sobelCanvas.width = target; sobelCanvas.height = target;
+
+            const oCtx = origCanvas.getContext('2d', { willReadFrequently: true });
+            oCtx.imageSmoothingEnabled = false;
+            oCtx.drawImage(img, Math.max(0, sx), Math.max(0, sy), size, size, 0, 0, target, target);
+
+            const imgData = oCtx.getImageData(0, 0, target, target);
+            const d = imgData.data;
+            const gray = new Float32Array(target * target);
+            for (let i = 0; i < target * target; i++) {
+                gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+            }
+
+            const sCtx = sobelCanvas.getContext('2d');
+            const out = sCtx.createImageData(target, target);
+            const od = out.data;
+            for (let y = 1; y < target - 1; y++) {
+                for (let x = 1; x < target - 1; x++) {
+                    const idx = y * target + x;
+                    const gx = -gray[idx - target - 1] + gray[idx - target + 1] - 2 * gray[idx - 1] + 2 * gray[idx + 1] - gray[idx + target - 1] + gray[idx + target + 1];
+                    const gy = -gray[idx - target - 1] - 2 * gray[idx - target] - gray[idx - target + 1] + gray[idx + target - 1] + 2 * gray[idx + target] + gray[idx + target + 1];
+                    const mag = Math.min(255, Math.sqrt(gx * gx + gy * gy) * 2.6);
+                    const p = idx * 4;
+                    od[p] = mag; od[p + 1] = mag; od[p + 2] = mag; od[p + 3] = 255;
+                }
+            }
+            sCtx.putImageData(out, 0, 0);
+        }
+
+        // =====================================================================
+        // 11. 행정 기록용 리포트 텍스트 생성
+        // =====================================================================
+        function generateTextReport(a) {
+            const v = computeVerdictTier(a);
+            const verdictMap = {
+                CRITICAL: '🔴 CRITICAL (위·변조 또는 날짜 논리 모순 확정)',
+                WARNING: '🟠 WARNING (숫자 뭉개짐 또는 편집 흔적 주의)',
+                INFO: '🔵 INFO (메타데이터 없음 — 육안·원본 확인 권장)',
+                PASS: '🟢 PASS (메타데이터·논리상 특이사항 없음)'
+            };
+            const pd = a.parsedDates || {};
+            const logicSummary = (a.logicIssues || []).length > 0
+                ? a.logicIssues.map(i => `  * [${i.level}] ${i.title}: ${i.detail}`).join('\n')
+                : '  * 특이사항 없음';
+
+            return [
+                `[잡았다 요놈 v${APP_VERSION} — 제출 서류 AI 변조·논리 모순 정밀 판별 리포트]`,
+                `- 검사 일시: ${new Date().toLocaleString('ko-KR')}`,
+                `- 파일명: ${a.fileName} (${a.sizeKB} KB, ${a.width}×${a.height}px)`,
+                `- 종합 판정: ${verdictMap[v.tier]}`,
+                `- 서류 날짜 검증: 통원(${pd.startStr || '-'} ~ ${pd.endStr || '-'}, ${pd.statedDays || '-'}일간) / 발행일(${pd.issueStr || '-'})`,
+                `- 날짜·논리 모순 탐지 내역:\n${logicSummary}`,
+                `- 교사 육안 날짜·숫자 변조 확정: ${a.manualTamperConfirmed ? '확정됨' : '미체크'}`,
+                `- C2PA / JUMBF: ${a.hasC2PA ? '탐지됨' : '이상없음'}`,
+                `- IPTC / XMP AI 선언문: ${(a.hasIptcAi || a.hasExplicitAi) ? '탐지됨' : '이상없음'}`,
+                `- 모서리 워터마크(육안): ${a.manualWatermarkConfirmed ? '교사 육안 확인됨' : '미확인'}`,
+                `- 편집 소프트웨어 흔적: ${a.hasEditSoftware ? '감지됨' : '이상없음'}`,
+                `- 카메라 EXIF: ${a.hasCameraEXIF ? `${a.cameraInfo.make || ''} ${a.cameraInfo.model || ''}`.trim() : '없음 (메신저 전송 등)'}`
+            ].join('\n');
+        }
+    </script>
+</body>
+</html>
